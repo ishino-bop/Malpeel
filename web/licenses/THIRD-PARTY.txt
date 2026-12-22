@@ -1,0 +1,28 @@
+malpeel's own code: GNU GPL version 2 or later, see MALPEEL-LICENSE.txt.
+It uses these projects. Each keeps its own license. Thank you to their authors.
+
+Ghidra decompiler (NSA)                 Apache License 2.0, see GHIDRA-LICENSE and GHIDRA-NOTICE
+ghidra-decompiler-wasm (Maurice Lam)    Apache License 2.0
+YARA-X (VirusTotal)                     BSD-3-Clause, https://github.com/VirusTotal/yara-x/blob/main/LICENSE
+Signature-Base (Florian Roth and others) Detection Rule License 1.1, see DETECTION-RULE-LICENSE, https://github.com/Neo23x0/signature-base
+capa rules (Mandiant and others)        Apache License 2.0, https://github.com/mandiant/capa-rules
+ESET Research indicators                BSD-2-Clause, https://github.com/eset/malware-ioc, Copyright (c) 2014-2018 ESET spol. s r.o.
+Cisco Talos indicators                  CC0 1.0, https://github.com/Cisco-Talos/IOCs
+Volexity threat intelligence            BSD-2-Clause, https://github.com/volexity/threat-intel, Copyright 2022 by Volexity, Inc.
+Zscaler ThreatLabz indicators           MIT, https://github.com/threatlabz/iocs, Copyright (c) 2022 Zscaler ThreatLabz
+Sekoia.io community rules               Detection Rule License 1.1, https://github.com/SEKOIA-IO/Community
+ReversingLabs YARA rules                MIT, https://github.com/reversinglabs/reversinglabs-yara-rules, Copyright (c) 2020 ReversingLabs
+LOLDrivers (magicsword.io and others)   Apache License 2.0, https://github.com/magicsword-io/LOLDrivers
+QuickJS (Bellard, Gordon), quickjs-emscripten  MIT, https://github.com/justjake/quickjs-emscripten
+Unicorn, Unicorn.js (Alexandro Sanchez)  GPL-2.0, see vendor/chip/LICENSE.txt, source: https://github.com/AlexAltea/unicorn.js
+MinGW-w64 import libraries              Public domain, used for the list of Windows calls
+7-Zip (Igor Pavlov), 7z-wasm            LGPL with the unRAR restriction, see the 7z folder
+Pyodide                                 MPL-2.0, https://github.com/pyodide/pyodide
+capstone, capstone-wasm                 BSD-3-Clause / MIT
+pefile, dnfile                          MIT
+dncil                                   Apache License 2.0
+olefile                                 BSD
+Familjen Grotesk font                   SIL Open Font License 1.1
+
+The research labs' full license texts are in the files named after them. Their names are used for credit only.
+They do not endorse or review malpeel.

@@ -1,0 +1,15 @@
+malpeel-reports/
+/samples/
+__pycache__/
+.pytest_cache/
+venv/
+*.exe
+*.dll
+*.zip
+*.bin
+engine/
+node_modules/
+site/
+build/
+threats/
+prev.json

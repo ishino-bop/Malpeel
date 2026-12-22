@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- This policy makes the browser block uploads: the page may only talk to its own site. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>malpeel: take a suspicious file apart</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230f3d3e'/%3E%3Cpath d='M3 4h10M3 8h7M3 12h4' stroke='%23f2b705' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="top"><p class="name">malpeel <span class="beta" data-i18n="beta">Beta</span></p><span class="top-controls"><select id="langpick" aria-label="Language"></select><button id="dark" type="button" aria-pressed="false">Dark mode</button></span></div>
+  <h1  data-i18n="hero">Drop a file you don't trust.</h1>
+  <p class="lead">It gets taken apart in this tab and never uploaded. Nothing runs on your computer. Scripts and packed programs only run on a VM with no disk and no internet, which is destroyed after every scan.</p>
+  <p class="betanote" data-i18n="betanote">malpeel is in beta. It is still being tested and can be wrong. Don't rely on it alone.</p>
+</header>
+<main>
+  <section id="tldr" class="scan tldr" hidden>
+    <div id="tldrbody"></div>
+  </section>
+  <section id="breach" hidden>
+    <h2 data-i18n="s_breach">Breach guard stopped this scan</h2>
+    <p id="breachwhat"></p>
+    <p>The scan was shut down, the file was wiped from this page, and a fresh scanner was started. Don't open that file. A web page can't delete files on your computer, so delete it yourself and empty the trash.</p>
+  </section>
+  <label id="drop" for="pick">
+    <input type="file" id="pick">
+    <strong id="droptext">Drop a file here, or choose one</strong>
+    <span id="status" role="status">Loading the scanner. The first visit takes a moment.</span>
+  </label>
+  <p><button id="cancel" type="button" hidden>Stop this scan</button></p>
+  <p class="folderpick"><label class="button" for="pickdir">Scan a whole folder</label><input type="file" id="pickdir" webkitdirectory multiple></p>
+  <form id="linkform">
+    <label for="link">Check a link without opening it</label>
+    <div><input id="link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://"><button>Check link</button></div>
+    <div id="linkout" role="status"></div>
+  </form>
+  <details id="pagebox">
+    <summary>Check a web page</summary>
+    <p>malpeel can't visit live sites for you, because browsers don't let one page read another. Save the page as an HTML file and drop it above, or paste its source here. It runs in the sealed virtual machine, and you see what it tried to do.</p>
+    <form id="pageform">
+      <label for="pagesource">Page source</label>
+      <textarea id="pagesource" rows="5" spellcheck="false"></textarea>
+      <button>Run it safely</button>
+    </form>
+    <p>To have someone else's computer open a live link, use <a href="https://urlscan.io/" target="_blank" rel="noopener noreferrer">urlscan.io</a>. It is free, and its public scans can be seen by anyone.</p>
+  </details>
+  <section id="folder" hidden>
+    <h2>Folder scan</h2>
+    <progress id="folderbar" value="0" max="1"></progress>
+    <p id="folderat" role="status"></p>
+    <ul id="hits" class="rows"></ul>
+    <p id="hitsnone" hidden>Nothing stood out. That is not proof that every file is safe.</p>
+    <p class="actions"><button id="folderstop">Stop</button> <button id="savelist" hidden>Save list</button></p>
+  </section>
+  <section id="report" hidden>
+    <div id="verdict"></div>
+    <figure class="scan">
+      <canvas id="strip" width="1200" height="72" aria-label="Map of the file, showing which parts look encrypted" role="img"></canvas>
+      <figcaption>The file from start to end. <i class="k low"></i>plain <i class="k mid"></i>code and text <i class="k high"></i>encrypted or compressed</figcaption>
+    </figure>
+    <h2>What to do</h2>
+    <div id="steps"></div>
+    <section class="scan">
+      <h2>Checks</h2>
+      <p id="count"></p>
+      <ul id="checks" class="rows"></ul>
+      <h2>Checklists like the big three</h2>
+      <p>The same topics each service reports on, answered by malpeel. "Their site" means only the service itself can answer.</p>
+      <div id="services"></div>
+    </section>
+    <section class="check" hidden>
+      <h2>What the checkup found</h2>
+      <p id="foundnone">None of the usual hiding places had anything odd.</p>
+      <ul id="found" class="rows"></ul>
+    </section>
+    <section id="virtual" class="scan" hidden>
+      <h2>What it did in the virtual machine</h2>
+      <p id="virtualhow"></p>
+      <p id="virtualnone" hidden>It didn't try anything worth listing.</p>
+      <ul id="virtuallist" class="rows"></ul>
+      <div id="sealed" hidden>
+        <h3>Files it tried to save</h3>
+        <p>They went into a sealed folder in memory and were scanned there. None reached your computer.</p>
+        <ul id="sealedlist" class="rows"></ul>
+      </div>
+    </section>
+    <section id="calllog" class="scan" hidden>
+      <h2 data-i18n="s_calllog">Every call it made on the sealed PC</h2>
+      <p id="callhead"></p>
+      <details><summary data-i18n="showcalls">Show the full call list (for technical readers)</summary><ul id="calllist" class="rows calls"></ul></details>
+    </section>
+    <section id="report-malware" class="scan" hidden>
+      <h2 data-i18n="s_report">Report this malware</h2>
+      <p data-i18n="report_lead">Reporting helps others. Pick where you are:</p>
+      <p><select id="region"></select></p>
+      <div id="reportlinks" class="actions"></div>
+    </section>
+    <section id="connections" class="scan" hidden>
+      <h2 data-i18n="s_connections">Connections</h2>
+      <p>Every address and port found, rated one by one. Unknown means no list here has it, good or bad.</p>
+      <ul id="connectionslist" class="rows"></ul>
+      <div id="conmore"></div>
+    </section>
+    <section id="deep" class="scan">
+      <h2>Line-by-line code check</h2>
+      <p id="deepwhy"></p>
+      <p><button id="deepgo">Start code check</button></p>
+      <div id="deepbox" hidden>
+        <progress id="deepbar" value="0" max="1"></progress>
+        <p id="deepat" role="status"></p>
+        <p><button id="deepstop">Stop and keep results</button></p>
+      </div>
+      <div id="deepout"></div>
+    </section>
+    <div class="scan">
+    <section id="goes" hidden>
+      <h2>Where it would go</h2>
+      <p>Worked out without running the file. Text in a file shows what it could do, not proof that it does it.</p>
+      <div id="goeslist"></div>
+    </section>
+    <section id="weak" hidden>
+      <h2>Weak spots</h2>
+      <p>These help attackers break into a program. They don't mean it is malware.</p>
+      <ul id="weaklist" class="rows"></ul>
+    </section>
+    <section id="layers" hidden>
+      <h2>Layers</h2>
+      <p>Files found inside this one, unwrapped in memory and scanned the same way.</p>
+      <ol id="layerslist"></ol>
+    </section>
+    <section id="attack" hidden>
+      <h2>Attack techniques it hints at</h2>
+      <p>Named the way security teams do, using MITRE ATT&amp;CK. Ordinary programs can match some of these.</p>
+      <ul id="attacklist"></ul>
+    </section>
+    <h2>See what others found</h2>
+    <p>These are free and send only the file's fingerprint, not the file.</p>
+    <p id="lookups"></p>
+    <p>To watch an unknown file run safely, upload it to a free sandbox such as Triage, Hybrid Analysis or ANY.RUN. Free uploads are usually public, so never upload anything private.</p>
+    <h2>Details</h2>
+    <div id="details"></div>
+    </div>
+    <p class="actions"><button id="save">Save report</button> <span class="scan"><button id="savecsv">Save indicators</button> <button id="saveyara">Save detection rule</button> <button id="savejson">Save raw data</button></span></p>
+  </section>
+  <section id="more">
+    <h2>Did something already run?</h2>
+    <p>Press <b>Scan a whole folder</b> and check the places malware likes to hide. Some of these folders are hidden, so type the path into the folder window.</p>
+    <details>
+      <summary>Windows</summary>
+      <ul class="get">
+        <li><b>Folders to scan</b> Your Downloads folder, <code>C:\ProgramData</code>, <code>%AppData%</code> and <code>%Temp%</code></li>
+        <li><b>Startup apps</b> Open Task Manager and choose Startup apps. Look for names you don't know.</li>
+        <li><b>Scheduled tasks</b> Open Task Scheduler and choose Task Scheduler Library. Mops Stealer adds one called SvcRestartTaskWindowsLogins.</li>
+        <li><b>Antivirus exclusions</b> Open Windows Security, then Virus &amp; threat protection, Manage settings, Exclusions. Remove any you didn't add.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Mac</summary>
+      <ul class="get">
+        <li><b>Folders to scan</b> Your Downloads folder, <code>~/Library/LaunchAgents</code>, <code>/Library/LaunchAgents</code>, <code>/Library/LaunchDaemons</code> and <code>/Users/Shared</code>. Press Command, Shift and G in the folder window to type a path.</li>
+        <li><b>Login items</b> Open System Settings, then General, Login Items &amp; Extensions. Look for names you don't know.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Linux</summary>
+      <ul class="get">
+        <li><b>Folders to scan</b> Your Downloads folder, <code>~/.config/autostart</code>, <code>/etc/systemd/system</code>, <code>/etc/cron.d</code> and <code>/tmp</code></li>
+      </ul>
+    </details>
+    <p class="promise"><b>malpeel never asks you to paste or type a command.</b> If a page using its name does, close it. That is a common malware trick.</p>
+    <div id="offline">
+      <h2>Use it without internet</h2>
+      <p>Save the whole tool as one file. Copy it to a spare computer and open it in a browser. Nothing to install.</p>
+      <p><a class="button" href="malpeel-offline.html" download>Save offline version</a></p>
+    </div>
+  </section>
+  <section id="about">
+    <p id="db"></p>
+    <p id="rules"></p>
+    <p><a data-file="licenses/THIRD-PARTY.txt" href="licenses/THIRD-PARTY.txt" target="_blank">Credits and licenses</a></p>
+    <h2>What this can't tell you</h2>
+    <p>A clean result does not mean a file is safe. Packed Windows programs are given a chance to unlock themselves, but some know tricks to stay locked. Packed Linux and Mac programs stay locked. A page or script can also notice the VM and behave itself. This is an automated scan, not a review by a human analyst, and no scanner catches every threat.</p>
+    <p>Don't open a suspicious file to test it. If your antivirus blocks it here, leave it blocked.</p>
+  </section>
+</main>
+<script src="i18n.js"></script>
+<script src="app.js" type="module"></script>
+</body>
+</html>

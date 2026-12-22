@@ -1,0 +1,117 @@
+[
+ {
+  "name": "Mops Stealer",
+  "about": "Windows password, wallet and session stealer with remote plugins. Assume logins were stolen if it ran.",
+  "links": [
+   "https://socket.dev/blog/github-mops-stealer",
+   "https://www.huntress.com/blog/gta-vi-malware-2",
+   "https://www.stepsecurity.io/blog/mops-stealer-detection-claude-developer-machines"
+  ],
+  "sha256": {
+   "00a2f269ee554abe0a844dbae383d1280242723b3a250c8f9c65e849c15cf3ed": "Vimm's Lair installer 1, Dec 2026",
+   "246359a93a19e01aa6e340a8de4aa7991a92a38b7218824d8c975a28f2cfd211": "Vimm's Lair installer 2, Dec 2026",
+   "989b42a71e0c0f89a5cfe84918886491036f8edbfb54b9a461e118cc70c6f520": "Vimm's Lair dropped bot, Dec 2026",
+   "9cfbc29f6d8e2487da7a477186963b8c1074b506e1251902c00b87f027af6b3a": "Mops bot (Socket)",
+   "83923ae73da008cd76e3691a1c69e8214651c9cf43e2eee556f6226ca7df751b": "Mops stealer plugin 1.0.2",
+   "1642a0625e7ad6aee69cf63925d0cbe6cd83db70135f4e7ea88f41d93642b624": "Mops Rust stub",
+   "548bf4f4baf538e7edab61afa5d56aa0e7fd1b55c23dae3b0670b1a9a66d6a53": "Mops Rust stub",
+   "d4d962763d643a2d2e1228cdd3740d6ba6b18d90ce0e0152fa7e406637753fd4": "Mops bot (Huntress)",
+   "68b2975a46d43d6351ec037cf31d77f0d0df530ac3d8854a2db5054dbd137a82": "Mops crypter (Huntress)"
+  },
+  "imphash": {
+   "694a10f92efdb5ba9c32ad08fff67a41": "Mops backdoor (Huntress)",
+   "ed8e3ce678659cdefbf4193bc755be3f": "Mops crypter (Huntress)"
+  },
+  "markers": [
+   {
+    "text": "RuntimeBrokerAds",
+    "points": 60
+   },
+   {
+    "text": "Global\\StealerLib",
+    "points": 60
+   },
+   {
+    "text": "SvcRestartTaskWindowsLogins",
+    "points": 60
+   },
+   {
+    "text": "MicrosoftUpdaterMachineCore",
+    "points": 40
+   },
+   {
+    "text": "ProgramData\\Windows\\Microsoft\\RuntimeBroker",
+    "points": 50
+   },
+   {
+    "text": "Software\\WinRAR\\Libs",
+    "points": 30
+   },
+   {
+    "text": "PE_STUB_",
+    "points": 30
+   },
+   {
+    "text": "moooooooooooops.cv",
+    "points": 80
+   },
+   {
+    "text": "mopsteam.cc",
+    "points": 80
+   },
+   {
+    "text": "mopsikimilie.cc",
+    "points": 80
+   }
+  ],
+  "regex": [
+   "\\b(?:lav|ini){6}\\.duckdns\\.org"
+  ],
+  "behavior": [
+   [
+    "Files and folders",
+    "Copies itself to C:\\ProgramData\\Windows\\Microsoft\\RuntimeBroker.exe, hidden"
+   ],
+   [
+    "Registry",
+    "Stores downloaded plugins in HKCU\\Software\\WinRAR\\Libs"
+   ],
+   [
+    "Registry",
+    "Remembers its server in HKCU\\Software\\Microsoft\\EventSystem"
+   ],
+   [
+    "Startup",
+    "Adds four scheduled tasks at boot and every 30 minutes, including SvcRestartTaskWindowsLogins"
+   ],
+   [
+    "Security settings",
+    "Adds Defender exclusions and disables AMSI script scanning"
+   ],
+   [
+    "Other programs",
+    "Hides plugins inside a cmd.exe process"
+   ],
+   [
+    "Network",
+    "Takes orders over TCP 406 and downloads modules over TCP 408"
+   ],
+   [
+    "Network",
+    "Sends stolen data as an unencrypted ZIP over TCP 1488"
+   ],
+   [
+    "Data it takes",
+    "Browser logins and sessions, crypto wallets, password manager and 2FA extensions"
+   ],
+   [
+    "Data it takes",
+    "Discord, Telegram, Steam and other game accounts, VPN and remote access tools"
+   ],
+   [
+    "Data it takes",
+    "AI tool folders and documents from Desktop, Documents and AppData"
+   ]
+  ]
+ }
+]

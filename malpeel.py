@@ -1,0 +1,811 @@
+#!/usr/bin/env python3
+"""malpeel: take a suspicious file apart WITHOUT running it.
+
+Static analysis only. This program never executes, loads or uploads a sample,
+and contains no network code. It reads bytes and writes reports.
+"""
+import argparse, collections, datetime, hashlib, io, json, math, os, re
+import sys, zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+MAX_FILE = 300 * 1024 * 1024      # refuse bigger inputs
+MAX_MEMBER = 100 * 1024 * 1024    # per file inside a zip
+MAX_TOTAL = 400 * 1024 * 1024     # per zip, unpacked (zip-bomb guard)
+MAX_MEMBERS = 500
+MAX_DEPTH = 3
+
+MAGIC = [(b"MZ", "exe"), (b"PK\x03\x04", "zip"), (b"PK\x05\x06", "zip"),
+         (b"7z\xbc\xaf\x27\x1c", "7z"), (b"Rar!\x1a\x07", "rar"),
+         (b"\x7fELF", "elf"), (b"%PDF", "pdf"), (b"\x1f\x8b", "gzip"),
+         (b"\x89PNG", "png"), (b"\xff\xd8\xff", "jpeg"),
+         (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "ole"), (b"L\0\0\0\x01\x14\x02\0", "lnk")]
+PROGRAMS = ("exe", "elf", "macho")
+ZIPS = ("zip", "apk", "jar", "extension")
+HARMLESS_EXT = set("zip 7z rar iso z64 n64 sfc smc gb gba nds nes cia nsp xci pdf jpg jpeg png gif webp doc docx xls xlsx ppt pptx txt md mp3 mp4 wav avi mkv csv json html htm log".split())
+PROGRAM_EXT = {"exe", "dll", "scr", "sys", "com", "cpl", "ocx", "pyd", "efi", "mui", "drv", "ax"}
+
+# Imported Windows functions grouped by what they let a program do.
+APIS = {
+    "inject code into other programs": ["WriteProcessMemory", "CreateRemoteThread", "CreateRemoteThreadEx",
+        "NtMapViewOfSection", "QueueUserAPC", "SetThreadContext", "NtUnmapViewOfSection", "VirtualAllocEx",
+        "RtlCreateUserThread", "NtWriteVirtualMemory"],
+    "talk to the network": ["InternetOpenA", "InternetOpenW", "InternetConnectA", "InternetConnectW",
+        "HttpSendRequestA", "HttpSendRequestW", "WinHttpOpen", "WinHttpConnect", "WinHttpSendRequest",
+        "URLDownloadToFileA", "URLDownloadToFileW", "WSAStartup", "WSAConnect", "WSASocketW", "getaddrinfo",
+        "DnsQuery_A", "DnsQuery_W"],
+    "decrypt saved secrets": ["CryptUnprotectData", "NCryptDecrypt", "CredEnumerateA", "CredEnumerateW",
+        "CredReadA", "CredReadW"],
+    "watch keys, screen or clipboard": ["SetWindowsHookExA", "SetWindowsHookExW", "GetAsyncKeyState",
+        "GetKeyboardState", "RegisterRawInputDevices", "BitBlt", "GetClipboardData"],
+    "change privileges or impersonate": ["AdjustTokenPrivileges", "ImpersonateLoggedOnUser",
+        "DuplicateTokenEx", "CreateProcessWithTokenW", "CreateProcessAsUserW", "SetThreadToken"],
+    "detect debuggers": ["CheckRemoteDebuggerPresent", "NtQueryInformationProcess", "NtSetInformationThread"],
+    "list other programs": ["CreateToolhelp32Snapshot", "Process32First", "Process32FirstW", "Process32Next",
+        "Process32NextW", "EnumProcesses"],
+    "install services": ["CreateServiceA", "CreateServiceW", "ChangeServiceConfigA", "ChangeServiceConfigW"],
+    "start programs": ["CreateProcessA", "CreateProcessW", "ShellExecuteA", "ShellExecuteW",
+        "ShellExecuteExA", "ShellExecuteExW", "WinExec"],
+}
+WEIGHT = {"inject code into other programs": 15, "decrypt saved secrets": 15,
+          "watch keys, screen or clipboard": 5, "install services": 5,
+          "change privileges or impersonate": 5, "talk to the network": 3,
+          "detect debuggers": 3, "list other programs": 3, "start programs": 0}
+API_GROUP = {a: g for g, names in APIS.items() for a in names}
+
+# Text patterns: (what it suggests, regex, points)
+TEXT = [
+    ("turns off or edits Defender", r"Add-MpPreference|Set-MpPreference|DisableRealtimeMonitoring|ExclusionPath", 25),
+    ("hidden PowerShell", r"-WindowStyle\s+Hidden|-ExecutionPolicy\s+Bypass|-EncodedCommand|FromBase64String", 15),
+    ("scheduled task or autorun", r"schtasks(\.exe)?\s+/create|CurrentVersion\\Run\b", 15),
+    ("UAC bypass object", r"3E5FC7F9-9A51-4367-9063-A120244FBEC7|Elevation:Administrator!new", 25),
+    ("AMSI tampering target", r"AmsiScanBuffer", 15),
+    ("browser password files", r"\\Login Data|\\Local State|logins\.json|key4\.db|os_crypt", 20),
+    ("crypto wallet files", r"wallet\.dat|\\Exodus\\|\\Electrum\\|nkbihfbeogaeaoehlefnkodbefgpgknn", 20),
+    ("chat, game or AI tool data", r"\\tdata\b|\\Steam\\config|discord\\Local Storage|\\\.claude\b|\\\.codex\b|\\\.gemini\b", 15),
+    ("virtual machine checks", r"VBoxGuest|VBoxService|vmtoolsd|VMwareVMware|SbieDll|VBoxHook", 10),
+    ("downloads and runs a script", r"(?:curl|wget)\b[^|;\n]{0,200}\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b", 25),
+    ("reverse shell", r"/dev/tcp/\d|\bnc(?:at)?\s+(?:-\w+\s+)*-e\s|\bbash\s+-i\s+[>&]", 60),
+    ("startup entry on Linux or Mac", r"crontab\s+-(?!l)|/etc/cron\.|/etc/systemd/system/|Library/Launch(?:Agents|Daemons)/|launchctl\s+(?:load|bootstrap)", 15),
+    ("hides from the system with ld.so.preload", r"/etc/ld\.so\.preload", 25),
+    ("fake Mac password box", r"display dialog[^\n]{0,300}hidden answer|dscl\s+\S*\s*-?authonly|-authonly\b", 45),
+    ("Mac keychain theft", r"security\s+(?:find-(?:generic|internet)-password|dump-keychain|unlock-keychain)|login\.keychain-db", 25),
+    ("removes the Mac download warning", r"xattr\s+-\w*[dc]\w*\s[^\n]{0,80}|spctl\s+--master-disable|com\.apple\.quarantine", 20),
+    ("crypto miner", r"stratum\+(?:tcp|ssl)://|\bxmrig\b|--donate-level", 40),
+    ("server and cloud keys", r"\.ssh/(?:id_|authorized_keys)|\.aws/credentials|\.kube/config|\.docker/config\.json", 20),
+    ("browser data on Linux or Mac", r"Application Support/(?:Google/Chrome|Firefox|BraveSoftware|Microsoft Edge)|\.mozilla/firefox|\.config/(?:google-chrome|chromium)", 20),
+    ("wipes disks or logs", r"\brm\s+-\w*r\w*\s+(?:--no-preserve-root\s+)?/(?:\s|\*|var/log)|dd\s+if=/dev/(?:zero|u?random)\s+of=/dev/(?:sd|nvme|disk|mmcblk)|\bHISTFILE=/dev/null|unset HISTFILE", 25),
+    ("ransomware wording or backup deletion", r"vssadmin(\.exe)?\s+delete\s+shadows|your files (have been|are) encrypted", 40),
+]
+CHECKS = [("hash", "Known malware hash"), ("family", "Malware family markers"), ("rules", "Expert detection rules"), ("clam", "ClamAV antivirus"), ("servers", "Known attack servers"), ("disguise", "Disguised as something else"),
+          ("driver", "Drivers attackers abuse"), ("abilities", "Risky abilities"), ("text", "Suspicious text"), ("packing", "Packed or encrypted parts"),
+          ("script", "Script behavior"), ("document", "Document tricks"), ("virtual", "Virtual run"), ("app", "App permissions"), ("email", "Email tricks"),
+          ("hidden", "Programs hidden inside"), ("structure", "Program structure"), ("archive", "Files inside the archive")]
+TEXT = [(n, re.compile(p, re.I), w) for n, p, w in TEXT]
+TLD = "com|net|org|io|cc|cv|to|ru|cn|xyz|top|sbs|je|info|biz|site|online|pro|me|co|tk|su|pw|click|shop|app|dev|gg|in|de|uk|lol|icu"
+RE_URL = re.compile(r"(?:https?|ftp|wss?)://[^\s\"'<>\\^`{|}]{4,300}", re.I)
+RE_IP = re.compile(r"(?<![\d.])((?:\d{1,3}\.){3}\d{1,3})(?::(\d{2,5}))?(?![\d.])")
+RE_DOM = re.compile(r"(?<![\w.@-])((?:[a-z0-9][a-z0-9-]{1,62}\.){1,4}(?:%s))(?![\w.-])" % TLD, re.I)
+
+
+def clean(s):
+    """Make sample text safe to print: no terminal escapes, no odd unicode."""
+    return "".join(c if 32 <= ord(c) < 127 else "?" for c in s)
+
+
+def defang(s):
+    return clean(s).replace("http", "hxxp").replace("ws://", "wxs://").replace(".", "[.]")
+
+
+def entropy(b):
+    if not b:
+        return 0.0
+    n = len(b)
+    return -sum(c / n * math.log2(c / n) for c in collections.Counter(b).values())
+
+
+def kind_of(data):
+    for magic, k in MAGIC:
+        if data.startswith(magic):
+            return k
+    if data[:2] == b"#!":
+        return "script"
+    head = data[:4096]
+    if head and all(c in b"\t\r\n\f" or 32 <= c < 256 and c != 127 for c in head):
+        return "text"
+    return "unknown"
+
+
+def get_strings(data, minlen=5, limit=400_000):
+    out = {}
+    for m in re.finditer(rb"[\x20-\x7e]{%d,}" % minlen, data):
+        out.setdefault(m.group()[:2000].decode("ascii"), m.start())
+        if len(out) >= limit:
+            break
+    for m in re.finditer(rb"(?:[\x20-\x7e]\0){%d,}" % minlen, data):
+        out.setdefault(m.group()[:4000].decode("utf-16-le"), m.start())
+        if len(out) >= limit * 2:
+            break
+    return out
+
+
+def find_iocs(strings, own_versions=()):
+    urls, ips, doms = set(), set(), set()
+    for s in strings:
+        urls.update(RE_URL.findall(s))
+        for ip, port in RE_IP.findall(s):
+            parts = [int(x) for x in ip.split(".")]
+            if max(parts) > 255 or parts[0] in (0, 127) or parts[0] >= 224 or ip in own_versions:
+                continue
+            if parts[0] < 11 and max(parts[1:]) < 10 and not port:   # 6.0.0.0 is a version number
+                continue
+            ips.add(ip + (":" + port if port else ""))
+        doms.update(d.lower() for d in RE_DOM.findall(s))
+    return {"urls": sorted(urls)[:200], "ips": sorted(ips)[:200], "domains": sorted(doms)[:200]}
+
+
+def hidden_programs(data):
+    """Find other programs stored inside this one, plain or single-byte XOR'd."""
+    text = b"This program cannot be run in DOS mode"
+    found = []
+    for key in range(256):
+        needle = bytes(c ^ key for c in text)
+        pos = data.find(needle)
+        while pos != -1 and len(found) < 20:
+            start = data.rfind(bytes((0x4D ^ key, 0x5A ^ key)), max(0, pos - 512), pos)
+            if start > 0:
+                found.append({"offset": start, "xor_key": key})
+            pos = data.find(needle, pos + 1)
+    return found
+
+
+def signature(pe, data):
+    """Names in a Windows signature, and whether the file still matches it. Does NOT prove the signer is genuine."""
+    d = pe.OPTIONAL_HEADER.DATA_DIRECTORY[4]
+    blob = data[d.VirtualAddress:d.VirtualAddress + d.Size]
+    chk = pe.OPTIONAL_HEADER.get_file_offset() + 64
+    ent = d.get_file_offset()
+    end = d.VirtualAddress if len(blob) > 8 else len(data)
+    body = data[:chk] + data[chk + 4:ent] + data[ent + 8:end]
+    after = data[d.VirtualAddress + d.Size:] if len(blob) > 8 else b""
+    body += after + b"\0" * (-(end + len(after)) % 8 if len(blob) > 8 else 0)
+    h = {n: hashlib.new(n, body).digest() for n in ("sha256", "sha1", "sha384", "sha512", "md5")}
+    if len(blob) <= 8:
+        return h["sha256"].hex(), {}
+    names = []
+    for m in re.finditer(rb"\x06\x03\x55\x04\x03[\x0c\x13\x16\x14](.)", blob, re.S):
+        n = clean(blob[m.end():m.end() + m.group(1)[0]].decode("utf-8", "replace"))
+        if n not in names:
+            names.append(n)
+    issuers = [n for n in names if re.search(r"(?i)\bCA\b|\broot\b|time.?stamp|certificat|\bPCA\b|signing \d|TSA", n)]
+    return h["sha256"].hex(), {"names": ([n for n in names if n not in issuers] or names)[:6], "intact": any(x in blob for x in h.values())}
+
+
+def look_at_pe(data):
+    import pefile
+    r = {}
+    pe = pefile.PE(data=data, fast_load=True)
+    pe.parse_data_directories([pefile.DIRECTORY_ENTRY[x] for x in (
+        "IMAGE_DIRECTORY_ENTRY_IMPORT", "IMAGE_DIRECTORY_ENTRY_EXPORT", "IMAGE_DIRECTORY_ENTRY_RESOURCE",
+        "IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT")])
+    r["cpu"] = {0x14C: "x86", 0x8664: "x64", 0xAA64: "arm64"}.get(pe.FILE_HEADER.Machine, hex(pe.FILE_HEADER.Machine))
+    r["is_dll"] = bool(pe.is_dll())
+    try:
+        r["built"] = datetime.datetime.fromtimestamp(pe.FILE_HEADER.TimeDateStamp, datetime.timezone.utc).isoformat()
+    except (ValueError, OverflowError, OSError):
+        r["built"] = "invalid"
+    r["imphash"] = pe.get_imphash()
+    r["dotnet"] = pe.OPTIONAL_HEADER.DATA_DIRECTORY[14].VirtualAddress != 0
+    r["has_signature_block"] = pe.OPTIONAL_HEADER.DATA_DIRECTORY[4].Size > 0
+    r["authentihash"], r["signature"] = signature(pe, data)
+    r["sections"] = [{"name": clean(s.Name.rstrip(b"\0").decode("latin-1")), "size": s.SizeOfRawData,
+                      "entropy": round(entropy(s.get_data()), 2),
+                      "writable_and_executable": bool(s.Characteristics & 0x20000000 and s.Characteristics & 0x80000000)}
+                     for s in pe.sections]
+    entries = list(getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])) + list(getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", []))
+    r["imports"] = {clean(e.dll.decode("latin-1")): [clean(i.name.decode("latin-1")) if i.name else f"#{i.ordinal}"
+                    for i in e.imports] for e in entries if e.dll}
+    names = {n for v in r["imports"].values() for n in v}
+    r["abilities"] = {g: hit for g, a in APIS.items() if (hit := sorted(names & set(a)))}
+    off = pe.get_overlay_data_start_offset()
+    if off is not None:
+        sig = pe.OPTIONAL_HEADER.DATA_DIRECTORY[4]
+        end = sig.VirtualAddress if sig.Size and sig.VirtualAddress >= off else len(data)
+        if end > off:
+            r["extra_data_at_end"] = {"offset": off, "size": end - off, "entropy": round(entropy(data[off:end]), 2)}
+    res = []
+
+    def walk(d, path):
+        for e in d.entries:
+            label = clean(str(e.name)) if e.name else str(e.id)
+            if hasattr(e, "directory"):
+                walk(e.directory, path + [label])
+            elif len(res) < 200:
+                blob = pe.get_data(e.data.struct.OffsetToData, e.data.struct.Size)
+                res.append({"path": "/".join(path + [label]), "size": len(blob), "entropy": round(entropy(blob), 2)})
+    if hasattr(pe, "DIRECTORY_ENTRY_RESOURCE"):
+        walk(pe.DIRECTORY_ENTRY_RESOURCE, [])
+    r["resources"] = sorted(res, key=lambda x: -x["size"])[:25]
+    info = {}
+    for block in getattr(pe, "FileInfo", None) or []:
+        for item in block:
+            for table in getattr(item, "StringTable", []):
+                info.update({clean(k.decode("latin-1")): clean(v.decode("latin-1")) for k, v in table.entries.items()})
+    r["claims_to_be"] = info
+    r["entry_point"] = hex(pe.OPTIONAL_HEADER.ImageBase + pe.OPTIONAL_HEADER.AddressOfEntryPoint)
+    return r
+
+
+def check_list(r, exact):
+    """One line per check, VirusTotal style."""
+    import engines
+    k = r["real_type"]
+    exe, zipped = k in PROGRAMS, "contents" in r
+    applies = {"abilities": exe, "packing": exe, "hidden": k == "exe" or bool(r["layers"]), "structure": k not in ("text", "script"),
+               "script": k == "script", "document": k in ("office", "ole", "rtf", "pdf", "lnk", "html"), "email": k == "email", "virtual": "virtual" in r, "app": k in ("apk", "extension", "crx"), "rules": engines.RULES is not None, "clam": r.get("clamav") is not None,
+               "driver": k == "exe" and bool(DB["hashes"]), "archive": zipped, "text": "iocs" in r, "servers": "iocs" in r and bool(DB["addresses"])}
+    out = []
+    for key, name in CHECKS:
+        hits = [w for w in r["why"] if w["check"] == key]
+        pts = sum(w["points"] for w in hits)
+        if key == "hash":
+            state, detail = ("bad", "Exact match") if exact else ("clear", "Not in the built-in list" + (f" or the online list of {len(DB['hashes']):,} files" if DB["hashes"] else ""))
+        elif not applies.get(key, True):
+            state, detail = "skipped", "Does not apply to this file type"
+        elif not hits:
+            state, detail = "clear", "Nothing found"
+        else:
+            state, detail = ("bad" if pts >= 30 else "warn"), "; ".join(w["reason"] for w in hits)
+        out.append({"check": name, "state": state, "detail": detail})
+    return out
+
+
+USE_CLAM = True
+ABILITY_RISK = {"malware-family": 40, "anti-analysis/anti-av": 15, "load-code/shellcode": 15, "host-interaction/process/inject": 15, "collection/browser": 15, "collection/password-manager": 15,
+                "collection/crypto": 15, "communication/c2": 15, "impact/": 15, "collection/keylog": 10, "host-interaction/uac": 15, "targeting": 10}
+DB = {"updated": None, "hashes": {}, "addresses": {}}
+
+
+def load_db(path):
+    """Optional list of recent malware hashes, made by tools/update_db.py."""
+    global DB
+    d = json.loads(Path(path).read_text())
+    if isinstance(d.get("hashes"), dict) and isinstance(d.get("addresses"), dict):
+        DB = d
+    return DB
+
+
+def load_families():
+    return json.loads((HERE / "rules" / "families.json").read_text())
+
+
+def run_yara(data):
+    try:
+        import yara
+    except ImportError:
+        return None
+    files = {p.stem: str(p) for p in sorted((HERE / "rules").glob("*.yar"))}
+    if not files:
+        return []
+    return [{"rule": m.rule, "about": m.meta.get("description", "")}
+            for m in yara.compile(filepaths=files).match(data=data, timeout=60)]
+
+
+PROGS = []         # programs seen in the last scan, for the deep scan: (score, name, bytes)
+
+
+def analyze(data, name, depth=0):
+    if depth == 0:
+        PROGS.clear()
+    r = {"name": clean(name), "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+         "sha1": hashlib.sha1(data).hexdigest(), "md5": hashlib.md5(data).hexdigest(),
+         "real_type": kind_of(data), "entropy": round(entropy(data), 2), "notes": []}
+    score, why, matches = 0, [], []
+
+    def add(points, reason, check):
+        nonlocal score
+        score += points
+        why.append({"points": points, "reason": reason, "check": check})
+
+    import formats
+    try:
+        import unpack  # noqa: F401  (adds 7-Zip when it is installed)
+    except ImportError:
+        pass
+    look = formats.look(data, name, r["real_type"])
+    r["real_type"], r["label"], r["facts"] = look["kind"], look["label"], look["facts"]
+    if depth and name.startswith("Data after that program") and r["real_type"] == "text":
+        r["real_type"], r["label"] = "unknown", "hidden data"      # text someone hid counts in full
+    for f in look["flags"]:
+        add(*f)
+    if look.get("source"):
+        r["source"] = "".join(c if c.isprintable() or c in "\n\t" else "" if c == "\r" else "?" for c in look["source"])
+    if "virtual" in look:
+        r["virtual"] = [{k: clean(v) for k, v in x.items()} for x in look["virtual"]]
+    if look.get("native"):
+        r["native"] = look["native"]
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if r["real_type"] == "exe" and ext and ext not in PROGRAM_EXT:
+        add(60, f"It is really a Windows program, but it is named .{clean(ext)}", "disguise")
+    if r["real_type"] in ("elf", "macho", "lnk", "script") and ext in HARMLESS_EXT and not (r["real_type"] == "script" and ext in ("txt", "md", "json", "html", "htm", "csv", "log")):
+        add(60, f"It is really {r['label']}, but it is named .{clean(ext)}", "disguise")
+    if re.search(r"\.(zip|7z|rar|iso|z64|n64|sfc|smc|gba?|nds|pdf|jpe?g|png|docx?|txt|mp[34])\.(exe|scr|com|js|vbs|bat|cmd|ps1|hta|lnk|pif|sh|command|app|desktop)$", name, re.I):
+        add(50, "Double file extension hides what it really is", "disguise")
+
+    strings = get_strings(data)
+    for t in look["text"]:
+        strings.setdefault(t, 0)
+    versions = set()
+    pe = None
+    for g, hit in (look.get("native") or {}).get("abilities", {}).items():
+        if WEIGHT[g]:
+            add(WEIGHT[g], f"Can {g} ({', '.join(hit[:4])})", "abilities")
+    if r["real_type"] == "exe":
+        try:
+            pe = r["pe"] = look_at_pe(data)
+        except Exception as e:
+            r["notes"].append(f"Could not read the program header: {clean(str(e))}")
+            add(10, "Broken or unusual program header", "structure")
+    if pe:
+        versions = {v for v in pe["claims_to_be"].values()}
+        for g, hit in pe["abilities"].items():
+            if WEIGHT[g]:
+                add(WEIGHT[g], f"Can {g} ({', '.join(hit[:4])})", "abilities")
+        if any(s["writable_and_executable"] for s in pe["sections"]):
+            add(10, "Has memory that is both writable and executable, common in packed programs", "packing")
+        packed = [s["name"] for s in pe["sections"] if s["entropy"] > 7.3 and s["size"] > 50_000 and s["name"] != ".rsrc"]
+        if packed:
+            add(15, "Section looks encrypted or compressed: " + ", ".join(packed[:4]), "packing")
+        big = [x for x in pe["resources"] if x["entropy"] > 7.8 and x["size"] > 100_000]
+        if big:
+            add(10, f"Large encrypted-looking resource ({big[0]['path']}, {big[0]['size']:,} bytes)", "packing")
+        extra = pe.get("extra_data_at_end")
+        if extra and extra["size"] > 100_000 and extra["entropy"] > 7.5:
+            add(10, f"{extra['size']:,} bytes of encrypted-looking data after the program ends", "packing")
+        if pe["signature"].get("intact") is False:
+            add(30, "It was changed after it was signed, so its signature is no longer valid", "structure")
+        claims = pe["claims_to_be"]
+        if "microsoft" in claims.get("CompanyName", "").lower() and not pe["has_signature_block"]:
+            add(20, "Claims to be from Microsoft but carries no signature "
+                    "(some real Windows files are signed separately)", "disguise")
+        hidden = [h for h in hidden_programs(data) if h["offset"] > 0]
+        if hidden:
+            r["hidden_programs"] = hidden
+            xored = [h for h in hidden if h["xor_key"]]
+            add(30 if xored else 10, f"{len(hidden)} other program(s) stored inside" + (", disguised with XOR" if xored else ""), "hidden")
+        if pe["dotnet"]:
+            try:
+                net = r["dotnet"] = formats.dotnet(data)
+                r["facts"].append((".NET", f"{net['methods']:,} methods"))
+                for g, hit in net["abilities"].items():
+                    if g not in pe["abilities"]:
+                        pe["abilities"][g] = hit
+                        if WEIGHT[g]:
+                            add(WEIGHT[g], f"Can {g} ({', '.join(hit[:4])})", "abilities")
+                if net["scrambled"]:
+                    add(15, "Names inside it are deliberately scrambled", "packing")
+            except Exception as e:
+                r["notes"].append(f".NET details could not be read: {clean(str(e))[:120]}")
+
+    r["text_findings"] = []
+    if r["real_type"] not in ("zip", "png", "jpeg") and r["real_type"] not in formats.ARCHIVES:
+        for label, rx, w in TEXT:
+            hits = [s for s in strings if rx.search(s)][:5]
+            if hits:
+                r["text_findings"].append({"what": label, "examples": [defang(h[:160]) for h in hits]})
+                # A plain text file can't do anything, so it only gets a hint of the score.
+                add(w // 5 if r["real_type"] == "text" else w, f"Text suggests: {label}", "text")
+        r["iocs"] = {k: [defang(x) for x in v] for k, v in find_iocs(strings, versions).items()}
+
+    for fam in load_families():
+        proof, pts = [], 0
+        if r["sha256"] in fam.get("sha256", {}):
+            pts, proof = 100, [f"exact hash: {fam['sha256'][r['sha256']]}"]
+        if pe and pe["imphash"] in fam.get("imphash", {}):
+            pts += 60
+            proof.append(f"import fingerprint: {fam['imphash'][pe['imphash']]}")
+        for m in fam.get("markers", []):
+            if any(m["text"].lower() in s.lower() for s in strings):
+                pts += m["points"]
+                proof.append(f"text: {defang(m['text'])}")
+        for rx in fam.get("regex", []):
+            if any(re.search(rx, s, re.I) for s in strings):
+                pts += 60
+                proof.append("known server name pattern")
+        if pts >= 40:
+            matches.append({"family": fam["name"], "strength": "exact" if pts >= 100 and "exact" in proof[0] else
+                            "strong" if pts >= 80 else "possible", "proof": proof, "about": fam["about"], "links": fam["links"]})
+            # Reports about malware also contain these markers, so plain text scores low.
+            matches[-1]["behavior"] = fam.get("behavior", [])
+            add(10 if r["real_type"] == "text" else 25 if r["real_type"] == "script" and pts < 100 else min(pts, 100), f"Matches known malware: {fam['name']}", "family")
+    import engines
+    if engines.RULES:
+        try:
+            r["rules"] = [{k: clean(v) if isinstance(v, str) else v for k, v in x.items()} for x in engines.RULES(data, name)]
+        except Exception as e:
+            r["rules"] = []
+            r["notes"].append(f"Expert rules could not finish: {clean(str(e))[:100]}")
+        if r["rules"]:
+            top = sorted((engines.points(x["score"]) for x in r["rules"]), reverse=True)
+            pts = min(100, top[0] + sum(t // 3 for t in top[1:4]))
+            add(pts // 5 if r["real_type"] == "text" else pts, "Matches expert rules: " + ", ".join(f"{x['rule']} (by {x['author']})" for x in r["rules"][:3]), "rules")
+    if depth == 0 and USE_CLAM and (c := engines.clam(data)) is not None:
+        r["clamav"] = clean(c)
+        if c:
+            add(35 if c.startswith("PUA.") or "Heuristics" in c else 90, f"ClamAV calls it {clean(c)}", "clam")
+    if pe and (p := engines.packer(s["name"] for s in pe["sections"])):
+        r["facts"].append(("Packed with", p))
+        add(10 if p == "UPX" else 20, f"Packed with {p}, so its real contents are hidden", "packing")
+    if (pe or r.get("native")) and depth < 2 and len(data) < 40_000_000 and not (pe or {}).get("dotnet"):
+        import abilities, readcode
+        if abilities.RULES:
+            try:
+                b, kind = pe or r["native"], r["real_type"]
+                prog = readcode.Program(data) if pe else readcode.NativeProgram(data, kind)
+                if kind != "macho":          # the rules cover Windows and Linux
+                    r["abilities"] = abilities.find(prog, "windows" if pe else "linux", "aarch64" if prog.arm else "amd64" if prog.x64 else "i386",
+                                                    "pe" if pe else "elf", [s["name"] for s in b["sections"]], set(strings))
+            except Exception:
+                pass                          # unusual processors and broken headers
+            heavy = {g for f in r.get("abilities", []) for g in ABILITY_RISK if f["group"].startswith(g)}
+            if heavy:
+                add(min(40, sum(ABILITY_RISK[g] for g in heavy)), "Code has abilities common in malware: " + ", ".join(f["name"] for f in r["abilities"] if f["group"].startswith(tuple(heavy)))[:300], "abilities")
+    hit = next((DB["hashes"][r[k][:32]] for k in ("sha256", "sha1", "md5") if r[k][:32] in DB["hashes"]), None)
+    if hit and not any(m["strength"] == "exact" for m in matches):
+        name, src, seen = (clean(x) for x in hit[:3])
+    if hit and len(hit) > 3 and hit[3] == "driver":
+        add(45, f"{name}: a real driver with a known hole that attackers use to switch off security software", "driver")
+    elif hit and not any(m["strength"] == "exact" for m in matches):
+        matches.insert(0, {"family": name or "Unnamed malware", "strength": "exact", "links": [], "behavior": [],
+                           "proof": [f"listed by {src}" + (f", first seen {seen}" if seen else "")],
+                           "about": f"This exact file is on {src}'s threat list."})
+        add(100, f"On {src}'s threat list: {name or 'unnamed'}", "hash")
+    bad = {}
+    for x in (r["iocs"]["domains"] + r["iocs"]["ips"] if "iocs" in r else []):
+        host = x.replace("[.]", ".").split(":")[0].lower()
+        if host in DB["addresses"]:
+            bad[x] = DB["addresses"][host]
+    if bad:
+        add(50 if any(not k.replace("[.]", "").split(":")[0].isdigit() for k in bad) else 30,
+            "Contains an address on a list of attack servers: " + ", ".join(f"{k} ({clean(v)})" for k, v in list(bad.items())[:4]), "servers")
+    r["family_matches"] = matches
+    y = run_yara(data)
+    if y is None:
+        r["notes"].append("yara-python is not installed, so YARA rules were skipped")
+    elif y:
+        r["yara"] = y
+        if not matches:
+            add(30, "YARA rule match: " + ", ".join(x["rule"] for x in y[:4]), "family")
+
+    import insight, unlock, virtual
+    freed = []
+    r["why"], r["score"] = why, score                 # what is known so far decides whether unlocking is worth the time
+    if depth < 2 and unlock.ENABLED and unlock.RUN and (seconds := unlock.time_for(r, data, depth)):
+        u = unlock.RUN(data, name, seconds)
+        r["unlock"] = {"unlocked": u["unlocked"], "calls": u["calls"], "why": clean(u["why"]), "breach": u.get("breach", ""), "files": [[clean(k), n] for k, n in u.get("files", [])], "calllog": [[clean(d), c] for d, c in u.get("calllog", [])]}
+        if u["calls"] > 2 or u["unlocked"]:
+            rows, flags, contacts = virtual.judge_program([[k, clean(d)] for k, d in u["events"]], DB["addresses"])
+            r["virtual"] = rows
+            look.setdefault("contacts", []).extend(contacts)
+            for f in flags:
+                add(*f)
+        freed = u["layers"]
+    r["layers"] = []
+    if depth < MAX_DEPTH and r["real_type"] not in ZIPS and r["real_type"] not in formats.ARCHIVES:
+        seen, peeled = {r["sha256"]}, freed + look["layers"] + insight.peel(data, r.get("hidden_programs", []), pe, kind_of)
+        for how, blob in peeled:
+            h = hashlib.sha256(blob).hexdigest()
+            if h in seen or not blob:
+                continue
+            seen.add(h)
+            x = analyze(blob, how, depth + 1)
+            x["how"] = how
+            r["layers"].append(x)
+        worst = max(r["layers"], key=lambda x: x["score"], default=None)
+        if worst and worst["score"] >= 60:
+            add(worst["score"], f"A hidden layer is {worst['verdict'].lower()}: {worst['how']}", "hidden")
+
+    if r["real_type"] in ZIPS or r["real_type"] in formats.ARCHIVES:
+        r["contents"] = []
+        if depth >= MAX_DEPTH:
+            r["notes"].append("Nested too deep, stopped here")
+        elif r["real_type"] in formats.ARCHIVES:
+            for n, blob in look.get("contents", [])[:MAX_MEMBERS]:
+                r["contents"].append(analyze(blob, n, depth + 1))
+        else:
+            total = 0
+            try:
+                z = zipfile.ZipFile(io.BytesIO(data))
+                for i in z.infolist()[:MAX_MEMBERS]:
+                    if i.is_dir():
+                        continue
+                    if i.file_size > MAX_MEMBER or total + i.file_size > MAX_TOTAL:
+                        r["notes"].append(f"Skipped {clean(i.filename)}: too large")
+                        continue
+                    blob = None
+                    for pw in (None, b"infected", b"2026"):
+                        try:
+                            with z.open(i, pwd=pw) as f:
+                                blob = f.read(MAX_MEMBER + 1)
+                            break
+                        except (RuntimeError, zipfile.BadZipFile, NotImplementedError, OSError, EOFError, ValueError):
+                            continue
+                    if blob is None or len(blob) > MAX_MEMBER:
+                        r["notes"].append(f"Could not open {clean(i.filename)} (password or unsupported format)")
+                        continue
+                    total += len(blob)
+                    r["contents"].append(analyze(blob, i.filename, depth + 1))
+            except (zipfile.BadZipFile, NotImplementedError, ValueError, OSError) as e:
+                r["notes"].append(f"Broken zip: {clean(str(e))}")
+        worst = max(r["contents"], key=lambda c: c["score"], default=None)
+        if worst and worst["score"]:
+            add(worst["score"], f"Contains {worst['name']}: {worst['verdict']}", "archive")
+
+    for x in r["layers"] + r.get("contents", []):          # name what is hiding inside, at the top
+        for fm in x["family_matches"]:
+            if not any(q["family"] == fm["family"] for q in matches):
+                matches.append({**fm, "proof": [f"found inside: {x.get('how', x['name'])}"] + fm["proof"]})
+    r["score"] = min(score, 100)
+    r["verdict"] = ("KNOWN MALWARE" if any(m["strength"] == "exact" for m in matches) or
+                    any(c["verdict"] == "KNOWN MALWARE" for c in r.get("contents", []) + r["layers"])
+                    else "HIGHLY SUSPICIOUS" if r["score"] >= 60 else "SUSPICIOUS" if r["score"] >= 30
+                    else "NOTHING OBVIOUS")
+    r["why"] = sorted(why, key=lambda x: -x["points"])
+    r["forecast"] = insight.forecast(r, strings, defang, clean)
+    r["attack"] = insight.attack(r)
+    r["advice"] = insight.advice(r)
+    r["checks"] = check_list(r, any(m["strength"] == "exact" for m in matches))
+    if r["real_type"] in PROGRAMS and not (pe or {}).get("dotnet") and len(PROGS) < 40:
+        PROGS.append((r["score"], r["name"], data))
+    r["connections"] = virtual.connections(r, look.get("contacts", []), DB["addresses"], defang)
+    if depth == 0:
+        for x in r["layers"] + r.get("contents", []):         # what hidden parts contact belongs in the main list too
+            have = {c["address"] for c in r["connections"]}
+            r["connections"] += [{**c, "basis": f"{c['basis']}, inside {x.get('how', x['name'])[:60]}"} for c in x["connections"] if c["address"] not in have]
+        r["connections"] = sorted(r["connections"], key=lambda c: ["bad", "warn", "unknown", "known"].index(c["level"]))[:200]
+        r["weak"] = virtual.weak_spots(data, r, strings)
+        PROGS.sort(key=lambda x: -x[0])
+        r["services"] = insight.service_checklists(r)
+    return r
+
+
+def everything(r):
+    """The file and all that was found inside it."""
+    yield r
+    for x in r.get("layers", []) + r.get("contents", []):
+        yield from everything(x)
+
+
+def to_text(r, indent=0):
+    L = []
+    if indent == 0:                       # plain-English TLDR on top; nested layers skip it
+        import insight
+        t = insight.tldr(r)
+        L = [f"=== {t['state'].upper()} === {t['line']}", "", f"In plain words: {t['what']}"]
+        if t["does"]:
+            L += ["", "What it does:"] + [f"  - {x}" for x in t["does"]]
+        L += [""]
+        for head, steps in t["remove"].items():
+            L += [f"{head}:"] + [f"  {i}. {s}" for i, s in enumerate(steps, 1)]
+        L += ["", "-" * 60, "FULL DETAIL (for technical readers)", ""]
+    L += [f"{r['verdict']}  (score {r['score']}/100)", f"File:      {r['name']}",
+          f"Real type: {r['label']}   Size: {r['size']:,} bytes", f"SHA-256:   {r['sha256']}"]
+    for m in r["family_matches"]:
+        L += ["", f"FAMILY: {m['family']} ({m['strength']} match)", f"  {m['about']}"] + [f"  - {p}" for p in m["proof"]]
+    ran = [c for c in r["checks"] if c["state"] != "skipped"]
+    L += ["", f"Checks: {sum(c['state'] != 'clear' for c in ran)} of {len(ran)} raised a flag"]
+    L += [f"  {({'bad': 'FLAG', 'warn': 'warn', 'clear': 'ok', 'skipped': '-'})[c['state']]:<5} {c['check']}" for c in r["checks"]]
+    L += ["", "Look it up (sends only the hash): https://www.virustotal.com/gui/file/" + r["sha256"]]
+    if r["why"]:
+        L += ["", "Why:"] + [f"  +{w['points']:<3} {w['reason']}" for w in r["why"]]
+    for k, v in r["facts"]:
+        L += ["", f"{k}: {v}"]
+    pe = r.get("pe")
+    if pe:
+        L += ["", f"Program: {pe['cpu']}{' DLL' if pe['is_dll'] else ''}, built {pe['built']} (can be faked)",
+              f"  Import fingerprint: {pe['imphash'] or 'none'}",
+              f"  Signature block: {'none' if not pe['signature'] else ', '.join(pe['signature']['names'][:3]) + (', file unchanged since' if pe['signature']['intact'] else ', FILE CHANGED SINCE') + ' (signer NOT verified)'}"]
+        for k in ("CompanyName", "ProductName", "OriginalFilename"):
+            if pe["claims_to_be"].get(k):
+                L.append(f"  Claims {k}: {pe['claims_to_be'][k]}")
+        L.append("  Sections: " + ", ".join(f"{s['name'] or '(blank)'} {s['entropy']}" for s in pe["sections"][:12]) + "  (near 8 = encrypted)")
+    for t in r["text_findings"]:
+        L += ["", f"Text: {t['what']}"] + [f"  {e}" for e in t["examples"]]
+    if any(r.get("iocs", {}).values()):
+        L += ["", "Addresses found in the text (harmless ones are normal):"]
+        L += [f"  {x}" for k in ("urls", "ips", "domains") for x in r["iocs"][k][:15]]
+    for h in r.get("hidden_programs", [])[:10]:
+        L.append(f"  Hidden program at offset {h['offset']:#x}" + (f", XOR key {h['xor_key']:#x}" if h["xor_key"] else ""))
+    for n in r["notes"]:
+        L += ["", f"Note: {n}"]
+    RATE = {"bad": "UNSAFE ", "warn": "careful", "unknown": "unknown", "known": "known  "}
+    if indent == 0 and r.get("connections"):
+        L += ["", "Connections:"] + [f"  {RATE[c['level']]} {c['way']:<3} {c['address'][:90]}  ({c['note']})" for c in r["connections"][:40]]
+    if r.get("unlock"):
+        L += ["", "VM: " + ("it unlocked itself, and the hidden code was scanned" if r["unlock"]["unlocked"] else "nothing new was unlocked") + f". It ended because {r['unlock']['why']}."]
+    if r.get("virtual"):
+        L += ["", "What it did there (nothing real was touched):"] + [f"  {RATE.get(v['level'], '       ')} {v['what']}: {defang(v['detail'])[:150]}" for v in r["virtual"][:30]]
+    if any(w["state"] == "warn" for w in r.get("weak", [])):
+        L += ["", "Weak spots (these don't mean it is malware):"] + [f"  {w['what']}: {w['why']}" for w in r["weak"] if w["state"] == "warn"]
+    if r["forecast"]:
+        L += ["", "Where it would go (worked out, not run):"] + [f"  {f['where']}: {f['what']}  [{f['basis']}]" for f in r["forecast"]]
+    u = r.get("unlock") or {}
+    if indent == 0 and u.get("calllog"):
+        L += ["", f"Every call on the sealed PC ({len(u['calllog'])}, in order):"] + [f"  {i:>4}. {dll}!{name}" for i, (dll, name) in enumerate(u["calllog"], 1)]
+    if indent == 0:
+        import insight
+        L += ["", "Report this malware (pick your region):"]
+        for region, links in insight.REPORTING:
+            L += [f"  {region}:"] + [f"    {n}: {ur}" + (f"/{r['sha256']}" if 'virustotal' in ur else '') for n, ur in links]
+    if r["attack"]:
+        L += ["", "ATT&CK techniques suggested:"] + [f"  {a['id']} {a['name']}" for a in r["attack"]]
+    if r.get("rules"):
+        L += ["", "Expert rules that matched:"] + [f"  {x['rule']} (score {x['score']}, by {x['author']}): {x['about']}" for x in r["rules"]]
+    if r.get("abilities"):
+        L += ["", "Abilities (capa rules by Mandiant):"] + [f"  {f['name']}  [{f['group']}] at {f['where'][0]}" for f in r["abilities"]]
+    for x in r["layers"]:
+        L += ["", f"--- layer: {x['how']} ---", to_text(x, indent + 2)]
+    for d in r.get("deep") or []:
+        import deep
+        L += ["", f"CODE CHECK of {d['name']}: {d['lines']:,} lines in {d['functions']:,} functions. {d['bad']} dangerous, {d['warn']} to be careful with, {d['info']} for information"] + ["  " + (deep.UNLOCKED if d.get("unlocked") else deep.WRAPPED).replace("**", "")] * d["wrapped"]
+        for s in deep.SECTIONS:
+            rows = [x for x in d["items"] if x["section"] == s]
+            L += [f"  {s}:"] * bool(rows) + [f"    {({'bad': '!!', 'warn': '! ', 'info': '  '})[x['level']]} {x['what']}: {deep.safe(x)}  ({x['function']} line {x['line']})" for x in rows[:12]] + [f"    and {len(rows) - 12} more in the report"] * (len(rows) > 12)
+    if r.get("code"):
+        L += ["", "Code:"] + [f"  {c}" for c in r["code"]]
+    for c in r.get("contents", []):
+        L += ["", f"--- inside {r['name']} ---", to_text(c, indent + 2)]
+    if indent == 0:
+        L += ["", "NOTHING OBVIOUS does not mean safe. Packed malware hides from static scans."]
+    return "\n".join(" " * indent + x if x else x for x in "\n".join(L).split("\n"))
+
+
+def deep_scan(stem, limit, say=None, code=False, unlocked=False):
+    """Read every function of up to 5 programs found in the last scan. Slow and thorough."""
+    import concurrent.futures as cf, tempfile, time
+    import deep, readcode
+    if not readcode.ENGINE.exists():
+        return None, ["The deep scan needs Ghidra's engine. See the README."]
+    done, src, end = [], [], time.time() + limit
+    for score, name, blob in PROGS[:5]:
+        with tempfile.TemporaryDirectory() as tmp, cf.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
+            try:
+                d = deep.Deep(blob, name, API_GROUP, WEIGHT, TEXT, None)
+            except Exception as e:
+                src.append(f"/* {clean(name)}: {clean(str(e))} */")
+                continue
+
+            def job(f):
+                if time.time() > end:
+                    return None
+                try:
+                    _, refs, calls = readcode.instructions(d.prog, f)
+                    own = Path(tempfile.mkdtemp(dir=tmp))
+                    return readcode.ghidra_one(d.prog, f, refs, calls, own, 90)
+                except Exception:
+                    return None
+            jobs = {f["start"]: pool.submit(job, f) for f in d.todo}
+            d.decompile = lambda prog, f, refs, calls: jobs[f["start"]].result()
+            while d.todo and time.time() < end:
+                d.step()
+                if say:
+                    say(name, d.total - len(d.todo), d.total)
+            for j in jobs.values():
+                j.cancel()
+        done.append(d.result())
+        done[-1]["unlocked"] = unlocked and done[-1]["wrapped"]
+        src.append(f"/* ######## {clean(name)} ######## */\n" + d.source())
+    Path(f"{stem}.deep.md").write_text(deep.report(done))
+    if code:                      # only when a developer asks for it with --code
+        Path(f"{stem}.deep.code.txt").write_text("\n\n".join(src))
+    return done, [f"Deep scan: {stem}.deep.md"] + [f"Rebuilt code: {stem}.deep.code.txt"] * code
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    p = argparse.ArgumentParser(description="Take a suspicious file apart without running it.")
+    p.add_argument("path", nargs="?", help="file or folder to scan, or a link with --link")
+    p.add_argument("--link", action="store_true", help="judge a link by its text, without visiting it")
+    p.add_argument("-o", "--out", default="malpeel-reports", help="report folder")
+    p.add_argument("--code", action="store_true", help="for developers: also save the rebuilt code")
+    p.add_argument("--engine", choices=["auto", "ghidra", "angr"], default="auto", help="which decompiler to use")
+    p.add_argument("--functions", type=int, default=40, help="how many functions to decompile")
+    p.add_argument("--timeout", type=int, default=600, help="decompiler time limit in seconds")
+    p.add_argument("--deep", action="store_true", help="read every function, however long it takes (automatic when a single file looks unsafe)")
+    p.add_argument("--no-deep", action="store_true", help="never do the deep scan by itself")
+    p.add_argument("--deep-limit", type=int, default=7200, help="deep scan time limit in seconds")
+    p.add_argument("--threats", default=str(HERE / "threats"), help="folder made by tools/update_db.py")
+    p.add_argument("--restore", metavar="LOCKED", help="get back a file that the breach guard locked away")
+    p.add_argument("--no-unlock", action="store_true", help="don't let packed programs unlock themselves on the VM")
+    p.add_argument("--no-clamav", action="store_true", help="skip ClamAV even if it is installed")
+    a = p.parse_args(argv)
+    if a.restore:
+        import unlock
+        print("Got it back. Don't open it unless you trust it:", unlock.restore(a.restore))
+        return 0
+    if not a.path:
+        p.error("give a file or folder to scan")
+    global USE_CLAM
+    USE_CLAM = not a.no_clamav
+    # Run as a script, this file is "__main__". The other parts import it as "malpeel", so share one copy.
+    sys.modules.setdefault("malpeel", sys.modules[__name__])
+    import engines
+    ready = engines.load(a.threats)
+    import importlib.util, unlock
+    unlock.ENABLED = not a.no_unlock
+    if importlib.util.find_spec("unicorn"):
+        unlock.RUN = unlock.isolated
+        ready.append("VM")
+    print("Engines: malpeel checks" + "".join(", " + x for x in ready) + (", ClamAV" if engines.CLAM and USE_CLAM else ""), file=sys.stderr)
+    if a.link:
+        import links
+        c = links.check(a.path, DB["addresses"])
+        print(f"{c['verdict']}  (score {c['score']}/100)\nReally goes to: {defang(c['owner']) or 'not a website'}\n" + "\n".join(f"  {defang(w)}" for _, w in c["why"]))
+        return 2 if c["score"] >= 60 else 1 if c["score"] >= 30 else 0
+    root = Path(a.path)
+    if not root.exists():
+        p.error("no such file or folder")
+    files = [root] if root.is_file() else sorted(f for f in root.rglob("*") if f.is_file() and not f.is_symlink())
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    worst = 0
+    for f in files:
+        try:
+            if f.stat().st_size > MAX_FILE:
+                print(f"SKIPPED {clean(str(f))}: over {MAX_FILE // 1024 // 1024} MB")
+                continue
+            data = f.read_bytes()
+        except OSError as e:
+            print(f"COULD NOT READ {clean(str(f))}: {clean(str(e))} (antivirus may have blocked it)")
+            continue
+        import checkup
+        if checkup.is_report(data):
+            c = checkup.read(data, DB, defang)
+            text = checkup.to_text(c)
+            (out / "checkup.txt").write_text(text + "\n")
+            print(text)
+            worst = max(worst, c["score"])
+            continue
+        try:
+            r = analyze(data, f.name)
+        except unlock.Breach as e:
+            where = unlock.quarantine(f, data)
+            print(f"BREACH GUARD: {e}.\nThe file was locked away so it can't run: {where}")
+            return 3
+        stem = out / r["sha256"][:16]
+        if a.code and r["real_type"] in PROGRAMS:
+            if (r.get("pe") or {}).get("dotnet"):
+                try:
+                    import formats
+                    Path(f"{stem}.asm.txt").write_text(formats.dotnet(data, True)["code"])
+                    r["code"] = [f".NET instructions: {stem}.asm.txt"]
+                except Exception as e:
+                    r["code"] = [f"Could not read the .NET code: {clean(str(e))}"]
+            else:
+                import readcode
+                try:
+                    r["code"] = readcode.read_code(f, data, stem, a.functions, a.timeout, a.engine, API_GROUP, WEIGHT, TEXT)
+                except Exception as e:
+                    r["code"] = [f"Could not read the code: {clean(str(e)) or type(e).__name__}"]
+        if PROGS and (a.deep or len(files) == 1 and (r["score"] >= 60 or r["score"] >= 30 and r["size"] < 3_000_000) and not a.no_deep):
+            print("Deep scan: reading every function. This can take a while. Ctrl+C stops the program.", file=sys.stderr)
+            say = (lambda n, i, t: print(f"\r  {clean(n)[:40]}: {i:,} of {t:,} functions ", end="", file=sys.stderr, flush=True)) if sys.stderr.isatty() else None
+            r["deep"], notes = deep_scan(stem, a.deep_limit, say, a.code, (r.get("unlock") or {}).get("unlocked", False))
+            r["code"] = r.get("code", []) + notes
+        if a.code and (src := [(x.get("how", x["name"]), x["source"]) for x in everything(r) if x.get("source")]):
+            Path(f"{stem}.code.txt").write_text("\n\n".join(f"==== {n} (text only, do not run) ====\n{t}" for n, t in src))
+            r["code"] = r.get("code", []) + [f"Script text: {stem}.code.txt"]
+        Path(f"{stem}.json").write_text(json.dumps(r, indent=1))
+        text = to_text(r)
+        Path(f"{stem}.txt").write_text(text + "\n")
+        import insight
+        Path(f"{stem}.report.md").write_text(insight.report(r))
+        print(text if len(files) == 1 else f"{r['verdict']:<18} {r['score']:>3}  {clean(str(f))}")
+        worst = max(worst, r["score"])
+    print(f"\nReports saved in {out}")
+    return 2 if worst >= 60 else 1 if worst >= 30 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

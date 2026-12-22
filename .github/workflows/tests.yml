@@ -1,0 +1,15 @@
+# Runs the tests on harmless files only. Never send malware through here.
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q 7zip
+      - run: pip install -r requirements.txt -r requirements-code.txt pytest distlib pyyaml
+      - run: pytest -q

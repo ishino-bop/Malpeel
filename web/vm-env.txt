@@ -1,0 +1,151 @@
+// Runs INSIDE the virtual machine. Everything here is pretend: a fake browser, fake Windows and fake Node.
+(() => {
+  const log = (t, d) => __log(String(t), String(d ?? "").slice(0, 60000));
+  const G = globalThis, page = JSON.parse(__page), queue = [];
+  const hide = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, configurable: true, enumerable: false });
+  function fake(name, own = {}) {               // answers anything, does nothing
+    return new Proxy(function () {}, {
+      get(_, k) {
+        if (Object.prototype.hasOwnProperty.call(own, k)) return own[k];
+        if (k === Symbol.toPrimitive) return () => "";
+        if (k === Symbol.iterator) return function* () {};
+        if (typeof k === "symbol" || k === "then") return undefined;
+        if (k === "length") return 0;
+        if (k === "toString" || k === "valueOf") return () => "";
+        return (own[k] = fake(name + "." + k));
+      },
+      set(_, k, v) { own[k] = v; return true; },
+      apply(_, t, a) { for (const f of a) if (typeof f === "function") later(f, fake("arg"), fake("arg"), fake("arg")); return fake(name + "()"); },
+      construct() { return fake(name); },
+    });
+  }
+  const later = (f, ...a) => { if (queue.length < 3000) queue.push(() => (typeof f === "function" ? f(...a) : (0, G.eval)(String(f)))); return queue.length; };
+  G.__drain = (n) => { let i = 0; while (queue.length && i++ < n) { try { queue.shift()(); } catch (e) { if (e instanceof ReferenceError) throw e; } } return queue.length; };
+  G.__fake = (n) => hide(G, n, fake(n));
+
+  // ----- code that builds code -----
+  const realEval = G.eval, RealFunction = Function;
+  hide(G, "eval", (s) => { if (typeof s !== "string") return s; log("unpacks", s); return realEval(s); });
+  const F2 = new Proxy(RealFunction, { construct: (_, a) => { log("unpacks", a[a.length - 1] ?? ""); return new RealFunction(...a); }, apply: (_, t, a) => { log("unpacks", a[a.length - 1] ?? ""); return RealFunction(...a); } });
+  hide(G, "Function", F2); hide(RealFunction.prototype, "constructor", F2);
+
+  // ----- text tools -----
+  const B = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  G.atob = (s) => { s = String(s).replace(/[\s=]/g, ""); let o = "", b = 0, n = 0; for (const c of s) { const v = B.indexOf(c); if (v < 0) throw new Error("InvalidCharacterError"); b = (b << 6) | v; n += 6; if (n >= 8) { n -= 8; o += String.fromCharCode((b >> n) & 255); b &= (1 << n) - 1; } } return o; };
+  G.btoa = (s) => { let o = ""; s = String(s); for (let i = 0; i < s.length; i += 3) { const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2); o += B[a >> 2] + B[((a & 3) << 4) | (b >> 4)] + (i + 1 < s.length ? B[((b & 15) << 2) | (c >> 6)] : "=") + (i + 2 < s.length ? B[c & 63] : "="); } return o; };
+  const utf = (b) => { try { return decodeURIComponent(Array.from(b, (c) => "%" + c.toString(16).padStart(2, "0")).join("")); } catch { return String.fromCharCode(...Array.from(b).slice(0, 50000)); } };
+  G.TextDecoder = class { constructor(e) { this.encoding = e || "utf-8"; } decode(b) { const u = new Uint8Array(b?.buffer ?? b ?? []); if (/16/.test(this.encoding)) { let s = ""; for (let i = 0; i + 1 < u.length; i += 2) s += String.fromCharCode(u[i] | (u[i + 1] << 8)); return s; } return utf(u); } };
+  G.TextEncoder = class { encode(s) { return Uint8Array.from(unescape(encodeURIComponent(String(s ?? ""))), (c) => c.charCodeAt(0)); } };
+
+  // ----- network -----
+  const where = (u) => { u = String(u?.url ?? u?.href ?? u); return /^[a-z][\w+.-]*:/i.test(u) ? u : (page.url || "https://this-page.invalid").replace(/\/$/, "") + (u[0] === "/" ? "" : "/") + u; };
+  const sends = (m, u, b) => log("connect", `${String(m || "GET").toUpperCase()} ${where(u)}${b ? " sending: " + String(typeof b === "object" ? (() => { try { return JSON.stringify(b); } catch { return "data"; } })() : b).slice(0, 300) : ""}`);
+  const reply = () => ({ ok: true, status: 200, statusText: "OK", headers: fake("headers", { get: () => null }), text: async () => "", json: async () => fake("json"), arrayBuffer: async () => new ArrayBuffer(0), blob: async () => new G.Blob([]), clone() { return reply(); }, body: fake("body") });
+  G.fetch = (u, o) => { sends(o?.method, u, o?.body); return Promise.resolve(reply()); };
+  G.XMLHttpRequest = class { constructor() { this.readyState = 0; this.status = 0; this.responseText = this.response = ""; } open(m, u) { this.m = m; this.u = u; } setRequestHeader() {} getResponseHeader() { return ""; } overrideMimeType() {} abort() {} addEventListener(t, f) { this["on" + t] = f; }
+    send(b) { sends(this.m, this.u, b); this.readyState = 4; this.status = 200; later(() => { this.onreadystatechange?.(); this.onload?.({ target: this }); this.onloadend?.(); }); } };
+  G.WebSocket = class { constructor(u) { sends("WEBSOCKET", u); later(() => this.onopen?.({})); } send(d) { log("connect", "WEBSOCKET sending: " + String(d).slice(0, 300)); } close() {} addEventListener(t, f) { this["on" + t] = f; } };
+  G.EventSource = class { constructor(u) { sends("GET", u); } addEventListener() {} close() {} };
+  G.Worker = G.SharedWorker = class { constructor(u) { log("worker", u); } postMessage() {} addEventListener() {} terminate() {} };
+  G.WebAssembly = fake("WebAssembly", { instantiate: async () => (log("uses", "WebAssembly (compiled code in the page)"), fake("wasm")), instantiateStreaming: async () => (log("uses", "WebAssembly (compiled code in the page)"), fake("wasm")) });
+
+  // ----- the page -----
+  const go = (u) => log("goes", where(u));
+  const loc = new Proxy({}, { get: (_, k) => { const m = /^(https?:)\/\/([^/?#:]+)(:\d+)?([^?#]*)(\?[^#]*)?(#.*)?/.exec(page.url || "https://this-page.invalid/") || []; return { href: m[0] || "", protocol: m[1], hostname: m[2], host: m[2], origin: m[1] + "//" + m[2], pathname: m[4] || "/", search: m[5] || "", hash: m[6] || "", port: "", assign: go, replace: go, reload() {}, toString: () => m[0] || "" }[k]; }, set: (_, k, v) => { if (k === "href") go(v); return true; } });
+  for (const o of ["location"]) Object.defineProperty(G, o, { get: () => loc, set: go, configurable: true });
+  let picked = "";
+  const els = {};
+  const runTags = (h) => { for (const m of String(h).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script/gi)) { const s = /src\s*=\s*["']?([^"'\s>]+)/i.exec(m[1]); if (s) sends("GET", s[1]); else if (m[2].trim()) later(m[2]); } for (const m of String(h).matchAll(/<(?:iframe|img|embed|object)\b[^>]*?(?:src|data)\s*=\s*["']?([^"'\s>]+)/gi)) if (!/^data:/i.test(m[1])) sends("GET", m[1]); for (const m of String(h).matchAll(/\bon(?:load|error)\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) later(m[1] ?? m[2]); };
+  function el(tag, start = {}) {
+    tag = String(tag).toLowerCase();
+    const own = { tagName: tag.toUpperCase(), nodeName: tag.toUpperCase(), value: "", textContent: "", id: "", className: "", children: [], childNodes: [], attributes: [], ...start };
+    const act = { click() { if (tag === "a" && own.download !== undefined) log("download", `${own.download || "a file"} from ${String(own.href).slice(0, 200)}`); else if (own.href) go(own.href); for (const f of own.__c || []) later(f, ev("click")); },
+      submit() { sends(own.method || "POST", own.action || "", "the form"); }, select() { picked = own.value || own.textContent || ""; }, focus() {}, blur() {}, remove() {},
+      setAttribute(k, v) { p[String(k).toLowerCase()] = v; }, getAttribute: (k) => own[k] ?? null, hasAttribute: (k) => k in own, removeAttribute() {},
+      addEventListener(t, f) { if (/^(load|click|submit|keydown|mousemove|mousedown|mouseup|touchstart|error|change|input|message|copy|DOMContentLoaded|readystatechange|pointerdown|visibilitychange)$/.test(t)) later(f, ev(t)); }, removeEventListener() {}, dispatchEvent: () => true, attachEvent(t, f) { later(f, ev(t)); },
+      appendChild: (c) => (use(c), c), append: (...c) => c.forEach(use), prepend: (...c) => c.forEach(use), insertBefore: (c) => (use(c), c), replaceChild: (c) => (use(c), c), removeChild: (c) => c, insertAdjacentHTML(_, h) { p.innerHTML = h; }, insertAdjacentElement: (_, c) => (use(c), c), contains: () => true, matches: () => false, closest: () => null,
+      querySelector: (q) => find(q), querySelectorAll: () => [], getElementsByTagName: () => [], getElementsByClassName: () => [], cloneNode: () => el(tag, own), getBoundingClientRect: () => ({ top: 0, left: 0, width: 800, height: 600, right: 800, bottom: 600 }), getContext: () => fake("canvas"), toDataURL: () => "data:,", play: async () => {}, attachShadow: () => el("shadow") };
+    const p = new Proxy(own, {
+      get: (_, k) => (k in own ? own[k] : k in act ? act[k] : k === "style" || k === "dataset" || k === "classList" ? (own[k] = fake(k, k === "classList" ? { contains: () => false } : {})) : k === "parentNode" || k === "parentElement" || k === "contentWindow" || k === "contentDocument" || k === "ownerDocument" ? (k === "contentWindow" ? G : k === "parentNode" || k === "parentElement" ? el("div") : G.document) : k === "innerText" ? own.textContent : typeof k === "symbol" ? undefined : k === "outerHTML" || k === "innerHTML" ? "" : undefined),
+      set: (_, k, v) => { own[k] = v; if (k === "innerText" || k === "text") own.textContent = v; if (/^(src|data|srcset|poster)$/.test(k) && v && !/^(data|blob|about):/i.test(v)) sends("GET", v); if (k === "innerHTML" || k === "outerHTML" || k === "srcdoc") { log("writes", v); runTags(v); } if (/^on(load|click|error|submit|readystatechange)$/.test(k) && v) later(v, ev(k.slice(2))); return true; },
+    });
+    return p;
+  }
+  const use = (c) => { if (c?.tagName === "SCRIPT" && !c.src && c.textContent) later(String(c.textContent)); };
+  const ev = (t) => ({ type: t, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, target: el("button"), currentTarget: el("button"), key: "v", keyCode: 86, isTrusted: true, button: 0, clientX: 10, clientY: 10, clipboardData: { setData: (_, d) => log("clipboard", d), getData: () => "" }, data: "", origin: "" });
+  const byId = (id) => (els[id] ??= el("div", { id, textContent: page.ids?.[id] ?? "", value: page.ids?.[id] ?? "" }));
+  const find = (q) => (/^#[\w-]+$/.test(q) ? byId(q.slice(1)) : el(/^\w+$/.test(q) ? q : "div"));
+  let cookie = "";
+  G.document = new Proxy({ readyState: "complete", title: "", referrer: "https://www.google.com/", hidden: false, visibilityState: "visible", characterSet: "UTF-8", domain: "", cookie: "" }, {
+    get: (o, k) => (k === "location" ? loc : k === "cookie" ? (log("reads", "cookies of this page"), cookie) : k === "createElement" ? el : k === "createElementNS" ? (_, t) => el(t) : k === "createTextNode" ? (t) => ({ textContent: t }) : k === "getElementById" ? byId : k === "querySelector" ? find : /^(querySelectorAll|getElementsBy\w+)$/.test(String(k)) ? (q) => (k === "getElementsByTagName" && /^(head|body|script|html)$/i.test(q) ? [el(q)] : [])
+      : k === "write" || k === "writeln" ? (...h) => { h = h.join(""); log("writes", h); runTags(h); } : k === "execCommand" ? (c) => { if (/copy/i.test(c)) log("clipboard", picked); return true; } : k === "addEventListener" || k === "attachEvent" ? el("div").addEventListener : k === "currentScript" ? el("script") : /^(body|head|documentElement|activeElement|scrollingElement)$/.test(String(k)) ? (els["<" + k] ??= el(k === "documentElement" ? "html" : k)) : /^(open|close|removeEventListener|dispatchEvent|createEvent|hasFocus|createRange|getSelection|createDocumentFragment|createComment|elementFromPoint)$/.test(String(k)) ? (k === "createDocumentFragment" ? () => el("div") : () => fake(String(k))) : o[k]),
+    set: (o, k, v) => { if (k === "cookie") cookie += (cookie ? "; " : "") + String(v).split(";")[0]; else if (k === "location") go(v); else o[k] = v; if (/^on\w+$/.test(String(k)) && typeof v === "function") later(v, ev("load")); return true; },
+  });
+  for (const w of ["window", "self", "top", "parent", "frames", "globalThis"]) if (w !== "globalThis") hide(G, w, G);
+  const agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+  G.navigator = fake("navigator", { userAgent: agent, appVersion: agent.slice(8), platform: "Win32", vendor: "Google Inc.", language: "en-US", languages: ["en-US", "en"], webdriver: false, onLine: true, cookieEnabled: true, hardwareConcurrency: 8, deviceMemory: 8, maxTouchPoints: 0, plugins: [1, 2, 3], product: "Gecko",
+    clipboard: { writeText: async (t) => log("clipboard", t), write: async () => log("clipboard", "(rich content)"), readText: async () => (log("reads", "your clipboard"), "") }, sendBeacon: (u, d) => (sends("BEACON", u, d), true), geolocation: { getCurrentPosition: () => log("asks", "your location"), watchPosition: () => log("asks", "your location") },
+    mediaDevices: { getUserMedia: async () => (log("asks", "your camera or microphone"), fake("media")), getDisplayMedia: async () => (log("asks", "to see your screen"), fake("media")) }, serviceWorker: { register: async (u) => (log("startup", "Installs a background helper in the browser: " + where(u)), fake("sw")), ready: Promise.resolve(fake("sw")) }, permissions: { query: async () => ({ state: "prompt" }) }, usb: { requestDevice: async () => (log("asks", "to use a USB device"), fake("usb")) } });
+  G.Notification = fake("Notification", { permission: "default", requestPermission: async () => (log("asks", "to send you notifications"), "granted") });
+  G.ethereum = fake("wallet", { isMetaMask: true, request: async (r) => (log("wallet", r?.method || "a request"), ["0x0000000000000000000000000000000000000000"]), enable: async () => (log("wallet", "connect"), []) });
+  G.Blob = class { constructor(p = [], o = {}) { this.type = o.type || ""; this.parts = p; this.size = p.reduce((n, x) => n + (x?.byteLength ?? x?.length ?? 0), 0); } text() { return Promise.resolve(this.parts.map(String).join("")); } arrayBuffer() { return Promise.resolve(new ArrayBuffer(this.size)); } slice() { return this; } };
+  G.File = class extends G.Blob { constructor(p, n, o) { super(p, o); this.name = n; } };
+  const head = (x) => (typeof x === "string" ? x.slice(0, 4) : x?.length ? String.fromCharCode(...Array.from(x).slice(0, 4)) : x?.byteLength ? String.fromCharCode(...new Uint8Array(x).slice(0, 4)) : "");
+  G.URL = class { constructor(u, b) { this.href = where(u); const m = /^(\w+:)\/\/([^/?#:]+)(?::(\d+))?([^?#]*)(\?[^#]*)?(#.*)?/.exec(this.href) || []; Object.assign(this, { protocol: m[1] || "", hostname: m[2] || "", host: m[2] || "", port: m[3] || "", pathname: m[4] || "/", search: m[5] || "", hash: m[6] || "", origin: (m[1] || "") + "//" + (m[2] || ""), searchParams: new G.URLSearchParams(m[5] || "") }); } toString() { return this.href; }
+    static createObjectURL(b) { const h = head(b?.parts?.[0]); log("builds", `${h.startsWith("MZ") ? "a Windows program" : h.startsWith("PK") ? "a zip file" : b?.type || "a file"}, ${b?.size ?? 0} bytes, made inside the page`); if (/script|html/.test(b?.type || "")) b.parts.forEach((x) => typeof x === "string" && log("unpacks", x)); return "blob:" + (b?.type || "file"); } static revokeObjectURL() {} };
+  G.URLSearchParams = class { constructor(s) { this.m = Object.fromEntries(String(s ?? "").replace(/^\?/, "").split("&").filter(Boolean).map((x) => x.split("=").map((y) => { try { return decodeURIComponent(y); } catch { return y; } }))); } get(k) { return this.m[k] ?? null; } has(k) { return k in this.m; } set(k, v) { this.m[k] = v; } append(k, v) { this.m[k] = v; } toString() { return Object.entries(this.m).map((x) => x.map(encodeURIComponent).join("=")).join("&"); } };
+  G.FormData = class { constructor() { this.d = {}; } append(k, v) { this.d[k] = String(v); } get(k) { return this.d[k]; } toJSON() { return this.d; } };
+  G.FileReader = class { readAsDataURL() { this.result = "data:,"; later(() => this.onload?.({ target: this })); } readAsText() { this.result = ""; later(() => this.onload?.({ target: this })); } readAsArrayBuffer() { this.result = new ArrayBuffer(0); later(() => this.onload?.({ target: this })); } };
+  G.Image = function () { return el("img"); };
+  for (const c of ["MutationObserver", "IntersectionObserver", "ResizeObserver", "PerformanceObserver"]) G[c] = class { observe() {} disconnect() {} unobserve() {} };
+  for (const c of ["Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "Headers", "Request", "Response", "AbortController", "HTMLElement", "Element", "Node", "DOMParser", "XMLSerializer", "BroadcastChannel", "MessageChannel", "Audio", "RTCPeerConnection"]) G[c] = fake(c);
+  G.setTimeout = G.setInterval = G.requestAnimationFrame = G.requestIdleCallback = G.setImmediate = (f, _, ...a) => later(f, ...a);
+  G.queueMicrotask = (f) => later(f);
+  G.clearTimeout = G.clearInterval = G.cancelAnimationFrame = () => {};
+  G.addEventListener = G.attachEvent = el("div").addEventListener; G.removeEventListener = G.postMessage = G.scrollTo = G.scroll = G.focus = G.blur = G.close = G.print = G.moveTo = G.resizeTo = () => {};
+  Object.defineProperty(G, "onload", { set: (f) => typeof f === "function" && later(f, ev("load")), get: () => null, configurable: true });
+  G.open = (u) => { if (u) log("goes", "new window: " + where(u)); return G; };
+  G.alert = (m) => log("popup", m); G.confirm = (m) => (log("popup", m), true); G.prompt = (m) => (log("popup", "asks: " + m), "");
+  const store = () => { const d = {}; return { getItem: (k) => d[k] ?? null, setItem: (k, v) => { d[k] = String(v); }, removeItem: (k) => delete d[k], clear() {}, key: () => null, length: 0 }; };
+  G.localStorage = store(); G.sessionStorage = store(); G.indexedDB = fake("indexedDB");
+  G.history = fake("history"); G.screen = { width: 1920, height: 1080, availWidth: 1920, availHeight: 1040, colorDepth: 24 }; G.innerWidth = G.outerWidth = 1920; G.innerHeight = 950; G.outerHeight = 1040; G.devicePixelRatio = 1; G.name = "";
+  G.performance = { now: () => 1000, timing: fake("timing"), getEntriesByType: () => [], mark() {}, measure() {} };
+  G.crypto = { getRandomValues: (a) => (a.fill?.(7), a), randomUUID: () => "00000000-0000-4000-8000-000000000000", subtle: fake("subtle", { decrypt: async () => (log("uses", "decryption"), new ArrayBuffer(0)), encrypt: async () => new ArrayBuffer(0) }) };
+  G.matchMedia = () => ({ matches: false, addListener() {}, addEventListener() {} }); G.getComputedStyle = () => fake("style"); G.getSelection = () => fake("selection");
+  G.console = Object.fromEntries(["log", "warn", "error", "info", "debug", "table", "clear", "trace", "group", "groupEnd", "assert", "time", "timeEnd", "dir"].map((k) => [k, () => {}]));
+
+  // ----- Windows Script Host -----
+  const HOME = "C:\\Users\\user", TEMP = HOME + "\\AppData\\Local\\Temp";
+  const env = (s) => String(s).replace(/%(\w+)%/g, (m, k) => ({ TEMP, TMP: TEMP, APPDATA: HOME + "\\AppData\\Roaming", LOCALAPPDATA: HOME + "\\AppData\\Local", USERPROFILE: HOME, PROGRAMDATA: "C:\\ProgramData", PUBLIC: "C:\\Users\\Public", WINDIR: "C:\\Windows", SYSTEMROOT: "C:\\Windows", COMSPEC: "C:\\Windows\\System32\\cmd.exe" }[k.toUpperCase()] ?? m));
+  const ran = () => fake("process", { Status: 1, StdOut: { ReadAll: () => "", ReadLine: () => "", AtEndOfStream: true }, ProcessID: 1234 });
+  const any = (name, m) => { const low = Object.fromEntries(Object.entries(m).map(([k, v]) => [k.toLowerCase(), v])); return new Proxy(function () {}, { get: (_, k) => (typeof k === "symbol" ? (k === Symbol.toPrimitive ? () => name : undefined) : k.toLowerCase() in low ? low[k.toLowerCase()] : (low[k.toLowerCase()] = fake(name + "." + k))), set: (_, k, v) => { low[String(k).toLowerCase()] = v; return true; } }); };
+  function com(name) {
+    const n = String(name).toLowerCase();
+    if (/^wscript\.shell/.test(n)) return any(name, { Run: (c) => (log("command", env(c)), 0), Exec: (c) => (log("command", env(c)), ran()), RegWrite: (k, v) => log("registry", `${k} = ${v}`), RegRead: () => "", RegDelete: (k) => log("registry", "deletes " + k), ExpandEnvironmentStrings: env, SpecialFolders: (f) => HOME + "\\" + f, CreateShortcut: (p) => (log("file", p), any("shortcut", { Save() {} })), Popup: (m) => (log("popup", m), 1), Environment: () => (k) => env("%" + k + "%"), CurrentDirectory: HOME + "\\Downloads", SendKeys: (k) => log("uses", "types keys for you: " + k) });
+    if (/xmlhttp|winhttprequest|serverxmlhttp/.test(n)) { let m, u; return any(name, { open: (a, b) => { m = a; u = b; }, send: (b) => sends(m, u, b), setRequestHeader() {}, setOption() {}, status: 200, readyState: 4, responseText: "", responseBody: "(downloaded data)", responseStream: "(downloaded data)", getResponseHeader: () => "" }); }
+    if (/^adodb\.stream/.test(n)) return any(name, { Open() {}, Write() {}, WriteText: (t) => String(t).length > 20 && log("writes", t), SaveToFile: (p) => log("file", env(p)), LoadFromFile: (p) => log("reads", env(p)), Close() {}, Read: () => "", ReadText: () => "", Position: 0, CopyTo() {}, Size: 100000 });
+    if (/^scripting\.filesystemobject/.test(n)) { const f = (p) => (log("file", env(p)), any("file", { Write: (t) => String(t).length > 20 && log("writes", t), WriteLine: (t) => String(t).length > 20 && log("writes", t), Close() {}, ReadAll: () => "", AtEndOfStream: true })); return any(name, { CreateTextFile: f, OpenTextFile: f, FileExists: () => true, FolderExists: () => true, CreateFolder: (p) => log("file", env(p)), DeleteFile: (p) => log("deletes", env(p)), DeleteFolder: (p) => log("deletes", env(p)), CopyFile: (a, b) => log("file", env(b)), MoveFile: (a, b) => log("file", env(b)), GetSpecialFolder: (k) => ["C:\\Windows", "C:\\Windows\\System32", TEMP][k] ?? TEMP, GetTempName: () => "rad12345.tmp", BuildPath: (a, b) => a + "\\" + b, GetFile: (p) => any("file", { Size: 100000, Delete: () => log("deletes", p), OpenAsTextStream: () => f(p) }), GetParentFolderName: () => HOME + "\\Downloads", GetExtensionName: () => "js", GetAbsolutePathName: (p) => HOME + "\\Downloads\\" + p }); }
+    if (/^shell\.application/.test(n)) return any(name, { ShellExecute: (f, a) => log("command", env(`${f} ${a ?? ""}`)), Open: (f) => log("command", env(f)), MinimizeAll() {} });
+    if (/^schedule\.service/.test(n)) { log("startup", "Uses Windows Task Scheduler"); return fake(name); }
+    if (/outlook\.application/.test(n)) log("reads", "your Outlook email and contacts");
+    log("uses", name); return fake(name);
+  }
+  G.ActiveXObject = function (n) { return com(n); };
+  G.GetObject = (n) => { log("uses", n); return fake("wmi", { Create: (c) => (log("command", c), 0), Get: () => fake("wmi", { Create: (c) => (log("command", c), 0), SpawnInstance_: () => fake("x") }) }); };
+  G.WScript = G.WSH = any("WScript", { CreateObject: com, GetObject: G.GetObject, Echo: (m) => log("popup", m), Sleep() {}, Quit() { throw new Error("__quit"); }, ScriptFullName: HOME + "\\Downloads\\" + (page.name || "file.js"), ScriptName: page.name || "file.js", Arguments: any("Arguments", { length: 0, Count: () => 0, Item: () => "" }), FullName: "C:\\Windows\\System32\\wscript.exe", Version: "5.812", Path: "C:\\Windows\\System32" });
+  G.Enumerator = class { atEnd() { return true; } moveNext() {} item() { return fake("item"); } };
+
+  // ----- Node -----
+  const cb = (a) => { const f = a[a.length - 1]; if (typeof f === "function") later(f, null, "", ""); };
+  const mods = { child_process: Object.fromEntries(["exec", "execSync", "spawn", "spawnSync", "execFile", "execFileSync", "fork"].map((k) => [k, (c, ...a) => { log("node-command", c + (Array.isArray(a[0]) ? " " + a[0].join(" ") : "")); cb(a); return fake(k); }])),
+    fs: fake("fs", { ...Object.fromEntries(["writeFile", "writeFileSync", "appendFile", "appendFileSync", "createWriteStream", "copyFile", "copyFileSync", "mkdirSync"].map((k) => [k, (p, ...a) => { log("file", p); cb(a); return fake(k); }])), ...Object.fromEntries(["readFile", "readFileSync", "createReadStream", "readdirSync", "readdir"].map((k) => [k, (p, ...a) => { log("reads", p); cb(a); return k.startsWith("readdir") ? [] : ""; }])), ...Object.fromEntries(["unlinkSync", "unlink", "rmSync", "rm", "rmdirSync"].map((k) => [k, (p, ...a) => { log("deletes", p); cb(a); }])), existsSync: () => true }),
+    os: fake("os", { homedir: () => HOME, tmpdir: () => TEMP, platform: () => "win32", hostname: () => "DESKTOP-USER", userInfo: () => ({ username: "user" }), type: () => "Windows_NT", arch: () => "x64", cpus: () => [1, 2, 3, 4], totalmem: () => 1.6e10, networkInterfaces: () => ({}) }), path: fake("path", { join: (...a) => a.join("\\"), resolve: (...a) => a.join("\\"), basename: (p) => String(p).split(/[\\/]/).pop(), dirname: (p) => String(p).replace(/[\\/][^\\/]*$/, ""), extname: (p) => (/\.\w+$/.exec(p) || [""])[0], sep: "\\" }) };
+  const web = (s) => { const f = (o, ...a) => { sends(o?.method, typeof o === "string" || o instanceof G.URL ? o : `${s}://${o?.hostname || o?.host || "?"}${o?.path || ""}`); const c = a.find((x) => typeof x === "function"); if (c) later(c, fake("res", { statusCode: 200, on: (e, g) => e === "end" && later(g) })); return fake("req"); }; return fake(s, { get: f, request: f }); };
+  mods.http = web("http"); mods.https = web("https"); mods.net = fake("net", { connect: (p, h) => (sends("TCP", `tcp://${p?.host || h || "?"}:${p?.port || p}`), fake("socket")), createConnection: (p, h) => (sends("TCP", `tcp://${p?.host || h || "?"}:${p?.port || p}`), fake("socket")), Socket: class { connect(p, h) { sends("TCP", `tcp://${h || "?"}:${p}`); } on() {} write() {} } });
+  const axios = (o, b) => (sends(o?.method, o?.url ?? o, o?.data ?? b), Promise.resolve({ data: "", status: 200 }));
+  mods.axios = Object.assign(axios, { get: (u) => axios(u), post: (u, b) => axios({ url: u, method: "POST", data: b }), put: (u, b) => axios({ url: u, method: "PUT", data: b }) }); mods["node-fetch"] = G.fetch;
+  hide(G, "require", (m) => mods[String(m).replace(/^node:/, "")] ?? fake(m)); hide(G, "module", { exports: {} }); hide(G, "exports", G.module.exports); hide(G, "__dirname", HOME + "\\app"); hide(G, "__filename", HOME + "\\app\\index.js"); hide(G, "global", G);
+  hide(G, "process", fake("process", { env: new Proxy({ USERPROFILE: HOME, APPDATA: HOME + "\\AppData\\Roaming", LOCALAPPDATA: HOME + "\\AppData\\Local", TEMP }, { get: (o, k) => { if (typeof k === "string" && /KEY|TOKEN|SECRET|PASS/i.test(k)) log("reads", "the secret setting " + k); return o[k]; } }), platform: "win32", argv: ["node", "index.js"], cwd: () => HOME, version: "v22.0.0", versions: { node: "22.0.0" }, exit() { throw new Error("__quit"); }, nextTick: (f, ...a) => later(f, ...a), on() {}, arch: "x64", pid: 100 }));
+  const bin = (b) => Object.assign(b, { toString: (e) => (e === "hex" ? Array.from(b, (c) => c.toString(16).padStart(2, "0")).join("") : e === "base64" ? G.btoa(String.fromCharCode(...b)) : e === "utf16le" ? new G.TextDecoder("utf-16").decode(b) : e === "binary" || e === "latin1" || e === "ascii" ? String.fromCharCode(...b) : utf(b)) });
+  hide(G, "Buffer", { from: (s, e) => bin(typeof s !== "string" ? Uint8Array.from(s) : e === "base64" ? Uint8Array.from(G.atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)) : e === "hex" ? Uint8Array.from(s.match(/../g) || [], (x) => parseInt(x, 16)) : new G.TextEncoder().encode(s)), alloc: (n) => bin(new Uint8Array(Math.min(n, 1e6))), concat: (l) => bin(Uint8Array.from(l.flatMap((x) => [...x]))), isBuffer: () => false });
+})();
