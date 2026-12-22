@@ -20,7 +20,7 @@ body:
     id: sha
     attributes:
       label: SHA-256 fingerprint
-      description: Shown in malpeel's results under the file name. 64 letters and numbers.
+      description: Near the bottom of the results, open "Fingerprints" and copy the SHA-256 line. 64 letters and numbers.
     validations: {required: true}
   - type: input
     id: verdict
