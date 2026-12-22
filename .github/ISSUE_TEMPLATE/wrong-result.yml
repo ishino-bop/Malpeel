@@ -1,0 +1,47 @@
+name: Wrong result
+description: malpeel missed something unsafe, or flagged something that is fine
+labels: ["wrong result"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never attach the file itself, and never post malware here.** The fingerprint below is enough.
+        Found a way to break out of malpeel or make it send data? Don't post it here. See SECURITY.md.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - It said a file was fine, but the file is unsafe
+        - It flagged a file that is safe
+        - The verdict was right, but the explanation was wrong
+    validations: {required: true}
+  - type: input
+    id: sha
+    attributes:
+      label: SHA-256 fingerprint
+      description: Shown in malpeel's results under the file name. 64 letters and numbers.
+    validations: {required: true}
+  - type: input
+    id: verdict
+    attributes:
+      label: What malpeel said
+      placeholder: "Looks clean, score 10"
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and how you know
+      description: For example a link to its VirusTotal page, or where the file came from (the official site, a pirated download, an email).
+    validations: {required: true}
+  - type: textarea
+    id: report
+    attributes:
+      label: malpeel's report (optional)
+      description: Use "Save report" on the results page and paste the text here. Remove anything private first.
+      render: markdown
+  - type: input
+    id: where
+    attributes:
+      label: Browser and device
+      placeholder: "Chrome on Windows 11, online version"
