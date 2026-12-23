@@ -144,6 +144,9 @@ def judge_program(events, bad_hosts=None):
             contacts.append((u.group() if u else d, level, note))
             if level == "bad":
                 hit("addr", 40, f"On the VM it contacted a dangerous address: {note}")
+        elif kind == "direct":
+            level = "bad"
+            hit("direct", 40, "On the VM it skipped the Windows calls that security tools watch and asked the core of Windows directly")
         elif kind == "command":
             bad = COMMAND.search(d) and re.search(r"(?i)hidden|bypass|exclusion|-enc|iex|http|vssadmin|schtasks|mppreference|base64", d)
             level = "bad" if bad else "warn"

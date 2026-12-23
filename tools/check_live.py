@@ -19,6 +19,8 @@ def parts(name, data):
 
 
 def main(base, site="site"):
+    if not base.startswith(("https://", "http://localhost")):
+        sys.exit("The address must start with https://")
     bad = []
     for f in sorted(p for p in Path(site).rglob("*") if p.is_file()):
         name = f.relative_to(site).as_posix()

@@ -26,7 +26,8 @@ MAGIC = [(b"MZ", "exe"), (b"PK\x03\x04", "zip"), (b"PK\x05\x06", "zip"),
 PROGRAMS = ("exe", "elf", "macho")
 ZIPS = ("zip", "apk", "jar", "extension")
 HARMLESS_EXT = set("zip 7z rar iso z64 n64 sfc smc gb gba nds nes cia nsp xci pdf jpg jpeg png gif webp doc docx xls xlsx ppt pptx txt md mp3 mp4 wav avi mkv csv json html htm log".split())
-PROGRAM_EXT = {"exe", "dll", "scr", "sys", "com", "cpl", "ocx", "pyd", "efi", "mui", "drv", "ax"}
+PROGRAM_EXT = {"exe", "dll", "scr", "sys", "com", "cpl", "ocx", "pyd", "efi", "mui", "drv", "ax",
+               "node", "vst3", "8bf", "acm", "tsp", "ime", "winmd", "rll", "bpl"}      # add-ons for other programs are ordinary Windows libraries too
 
 # Imported Windows functions grouped by what they let a program do.
 APIS = {
@@ -314,7 +315,7 @@ def analyze(data, name, depth=0):
     if depth == 0:
         PROGS.clear()
     r = {"name": clean(name), "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-         "sha1": hashlib.sha1(data).hexdigest(), "md5": hashlib.md5(data).hexdigest(),
+         "sha1": hashlib.sha1(data, usedforsecurity=False).hexdigest(), "md5": hashlib.md5(data, usedforsecurity=False).hexdigest(),
          "real_type": kind_of(data), "entropy": round(entropy(data), 2), "notes": []}
     score, why, matches = 0, [], []
 
@@ -353,8 +354,10 @@ def analyze(data, name, depth=0):
         strings.setdefault(t, 0)
     versions = set()
     pe = None
+    # Changing a thread's state only harms another program together with writing into it. Alone it is part of Go, GCC and Rust programs.
+    alone = {"SetThreadContext"}
     for g, hit in (look.get("native") or {}).get("abilities", {}).items():
-        if WEIGHT[g]:
+        if WEIGHT[g] and not set(hit) <= alone:
             add(WEIGHT[g], f"Can {g} ({', '.join(hit[:4])})", "abilities")
     if r["real_type"] == "exe":
         try:
@@ -365,7 +368,7 @@ def analyze(data, name, depth=0):
     if pe:
         versions = {v for v in pe["claims_to_be"].values()}
         for g, hit in pe["abilities"].items():
-            if WEIGHT[g]:
+            if WEIGHT[g] and not set(hit) <= alone:
                 add(WEIGHT[g], f"Can {g} ({', '.join(hit[:4])})", "abilities")
         if any(s["writable_and_executable"] for s in pe["sections"]):
             add(10, "Has memory that is both writable and executable, common in packed programs", "packing")
@@ -406,7 +409,10 @@ def analyze(data, name, depth=0):
     r["text_findings"] = []
     if r["real_type"] not in ("zip", "png", "jpeg") and r["real_type"] not in formats.ARCHIVES:
         for label, rx, w in TEXT:
-            hits = [s for s in strings if rx.search(s)][:5]
+            hits = [s for s in strings if rx.search(s)]
+            if (pe or {}).get("dotnet"):                  # an everyday .NET call, not a sign of PowerShell
+                hits = [s for s in hits if s.strip() != "FromBase64String"]
+            hits = hits[:5]
             if hits:
                 r["text_findings"].append({"what": label, "examples": [defang(h[:160]) for h in hits]})
                 # A plain text file can't do anything, so it only gets a hint of the score.
@@ -463,6 +469,8 @@ def analyze(data, name, depth=0):
                                                     "pe" if pe else "elf", [s["name"] for s in b["sections"]], set(strings))
             except Exception:
                 pass                          # unusual processors and broken headers
+            if set(((pe or r["native"]).get("abilities") or {}).get("inject code into other programs", ())) <= alone:
+                r["abilities"] = [f for f in r.get("abilities", []) if f["name"] != "hijack thread execution"]
             heavy = {g for f in r.get("abilities", []) for g in ABILITY_RISK if f["group"].startswith(g)}
             if heavy:
                 add(min(40, sum(ABILITY_RISK[g] for g in heavy)), "Code has abilities common in malware: " + ", ".join(f["name"] for f in r["abilities"] if f["group"].startswith(tuple(heavy)))[:300], "abilities")
@@ -515,8 +523,12 @@ def analyze(data, name, depth=0):
             for f in flags:
                 add(*f)
         freed = u["layers"]
+        if u.get("absent"):
+            r["notes"].append("It needs other files to run, so scan those too: " + ", ".join(clean(x) + ".dll" for x in u["absent"][:6]))
         if (k := unlock.kill_kind(u["why"])):
             killed(k)
+        elif u.get("early"):
+            look["missed"].append(["early", name, 0])
         elif "wrecked" in u["why"] or "could not start" in u["why"] and looks_worth(u["why"]):
             look["missed"].append(["wrecked", name, 0])
     r["layers"] = []

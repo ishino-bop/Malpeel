@@ -24,7 +24,11 @@ def table():
     global API
     if API is None:
         API = json.loads((HERE / "rules" / "winapi.json").read_text())["dlls"]
+        API["kernel32"].update(InterlockedIncrement=4, InterlockedDecrement=4, InterlockedExchange=8, InterlockedExchangeAdd=8, InterlockedCompareExchange=12, FlsGetValue2=4, WaitOnAddress=16, WakeByAddressSingle=4, WakeByAddressAll=4, GetTempPath2W=8, GetTempPath2A=8, CompareObjectHandles=8, SetThreadDescription=8, GetThreadDescription=8, RoInitialize=4, RoUninitialize=0,
+                                   AppPolicyGetProcessTerminationMethod=8,
+                                   AppPolicyGetThreadInitializationType=8, AppPolicyGetWindowingModel=8, AppPolicyGetShowDeveloperDiagnostic=8)      # the list lacks these
         API["kernelbase"] = API["kernel32"]
+        API.setdefault("bcryptprimitives", {})["ProcessPrng"] = 8
     return API
 
 
@@ -106,12 +110,14 @@ class Machine:
         R = uc.x86_const
         self.SP, self.IP, self.AX = (R.UC_X86_REG_RSP, R.UC_X86_REG_RIP, R.UC_X86_REG_RAX) if self.x64 else (R.UC_X86_REG_ESP, R.UC_X86_REG_EIP, R.UC_X86_REG_EAX)
         self.ARG = (R.UC_X86_REG_RCX, R.UC_X86_REG_RDX, R.UC_X86_REG_R8, R.UC_X86_REG_R9)
+        self.sizes, self.absent = {}, []
         self.used, self.maps, self.clock, self.calls = 0, {}, UPTIME, 0
         self.prot, self.flips, self.dirty, self.ran, self.zero = {}, {}, set(), set(), 0
         self.events, self.files, self.blobs, self.dumps, self.wave, self.why, self.threads, self.err = [], {}, [], [], 0, "", [], 0
         self.calllog = []
         self.handles, self.tls, self.names, self.counts, self.vars = 0x100, {}, {}, {}, {}
         self.stub, self.mods, self.bymod = {}, {}, {}
+        self.veh, self.uef, self.inside, self.traps, self.direct, self.straight, self.tables = [], 0, [], 0, False, 0, []
         self._windows()
         self._load()
 
@@ -164,13 +170,16 @@ class Machine:
         return t.split("\0")[0][:most]
 
     def alloc(self, n):
-        n = up(max(n, 1), 16)
+        want, n = n, up(max(n, 1), 16)
         if n > 0x100000:
-            return self.big(n)
+            at = self.big(n)
+            self.sizes[at] = want
+            return at
         if self.heap + n > self.heap_end:
             self.heap = self.big(0x400000)
             self.heap_end = self.heap + 0x400000
         at, self.heap = self.heap, self.heap + n
+        self.sizes[at] = want
         return at
 
     def big(self, n):
@@ -197,11 +206,21 @@ class Machine:
         if self.x64:
             self.u.reg_write(self.uc.x86_const.UC_X86_REG_GS_BASE, self.teb)
         else:
-            self.map(0, PAGE, PROT_R | PROT_W)          # 32-bit programs read this through FS, which starts at address 0 here
+            self.segments()
         self.vars["run_list"] = self.run_list()
         self.need = [m.dll.decode("latin-1").lower() for m in list(getattr(self.pe, "DIRECTORY_ENTRY_IMPORT", [])) + list(getattr(self.pe, "DIRECTORY_ENTRY_DELAY_IMPORT", []))]
         for d in ["ntdll", "kernel32", "kernelbase"] + [re.sub(r"\.dll$", "", x) for x in self.need]:
             self.module(d)
+
+    def segments(self):
+        """32-bit programs find their thread block through FS. Give the processor a proper table, so address 0 stays off limits as on real Windows."""
+        R = self.uc.x86_const
+        d = lambda base, pages, kind: struct.pack("<Q", pages & 0xFFFF | (base & 0xFFFFFF) << 16 | kind << 40 | (pages >> 16 & 15) << 48 | 0xC << 52 | (base >> 24) << 56)
+        at = self.big(PAGE)
+        self.put(at, bytes(8) + d(0, 0xFFFFF, 0x9B) + d(0, 0xFFFFF, 0x93) + d(self.teb, 2, 0x93))
+        self.u.reg_write(R.UC_X86_REG_GDTR, (0, at, 31, 0))
+        for r, v in ((R.UC_X86_REG_SS, 16), (R.UC_X86_REG_DS, 16), (R.UC_X86_REG_ES, 16), (R.UC_X86_REG_FS, 24), (R.UC_X86_REG_CS, 8)):
+            self.u.reg_write(r, v)
 
     def module(self, name):
         """Make a pretend DLL with a real export table, because locked programs often read it themselves."""
@@ -244,6 +263,10 @@ class Machine:
         b[:0x400] = h[:0x400]
         self.map(base, size, PROT_R)                     # not runnable: every call stops the processor and comes to us
         self.put(base, b)
+        for x, v in {"_acmdln": 0, "_wcmdln": 1, "__argc": 2, "__argv": 3, "__wargv": 4, "__initenv": 5, "__winitenv": 5, "_environ": 5, "_wenviron": 5}.items():      # values, not calls
+            if name in ("msvcrt", "ucrtbase") and x in L:
+                p = (lambda: Windows.command_line(self, bool(v))) if v < 2 else (lambda: 1) if v == 2 else (lambda: Windows.args(self, v == 4)) if v < 5 else (lambda: Windows.cell(self, "env"))
+                self.put(base + code + 16 * L.index(x), self.ptr(p()))
         self.mods[name] = base
         self.bymod[base] = (name, size, {x: base + code + 16 * i for i, x in enumerate(L)}, base + code + 16 * n, base + code + 16 * n + spare)
         self._list()
@@ -324,14 +347,15 @@ class Machine:
             self.put(self.peb + 0xB8, struct.pack("<I", CORES))
             self.put(self.peb + 0x118, struct.pack("<IIH", 10, 0, 26100))
         else:
-            self.put(self.teb, self.ptr(0xFFFFFFFF) + self.ptr(self.top) + self.ptr(self.top - 0x100000))
+            if "teb" not in self.vars:                               # only once: the program keeps its list of error handlers here
+                self.vars["teb"] = 1
+                self.put(self.teb, self.ptr(0xFFFFFFFF) + self.ptr(self.top) + self.ptr(self.top - 0x100000))
             self.put(self.teb + 0x18, self.ptr(self.teb))
             self.put(self.teb + 0x20, self.ptr(4712) + self.ptr(4716))
             self.put(self.teb + 0x30, self.ptr(self.peb))
             self.put(self.peb + 0x18, self.ptr(self.heap_id()))
             self.put(self.peb + 0x64, struct.pack("<I", CORES))
             self.put(self.peb + 0xA4, struct.pack("<IIH", 10, 0, 26100))
-            self.put(0, self.get(self.teb, 0x100))
         if "params" not in self.vars:                               # name, folder and command line
             self.vars["params"] = p = self.alloc(0x400)
             path = f"C:\\Users\\{USER}\\Downloads\\{self.name}"
@@ -365,6 +389,21 @@ class Machine:
                 if i.address:
                     n = i.name.decode("latin-1") if i.name else self.ordinal(m.dll.decode("latin-1"), i.ordinal)
                     self.put(i.address, self.ptr(self.find(lib, n)))
+        tls = getattr(pe, "DIRECTORY_ENTRY_TLS", None)
+        slot, block = self.alloc(64 * self.P), self.alloc(0x100)              # every thread's own storage
+        if tls:
+            t = tls.struct
+            b = self.get(t.StartAddressOfRawData, min(max(t.EndAddressOfRawData - t.StartAddressOfRawData, 0), 1 << 24))
+            block = self.alloc(len(b) + min(t.SizeOfZeroFill, 1 << 24) + 64)
+            self.put(block, b)
+            if self.base <= t.AddressOfIndex < self.base + self.size:
+                self.put(t.AddressOfIndex, bytes(4))
+        self.put(slot, self.ptr(block))
+        self.put(self.teb + (0x58 if self.x64 else 0x2C), self.ptr(slot))
+        # libraries this file can't start without, and that a scan of one file can't have
+        ours = {"vcruntime140", "vcruntime140_1", "mscoree"} | set(table())
+        self.absent = sorted({n[:-4] if n.endswith(".dll") else n for n in (m.dll.decode("latin-1").lower() for m in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []))
+                              if not n.startswith(("api-ms", "ext-ms"))} - ours)
 
     def ordinal(self, dll, n):
         try:
@@ -413,14 +452,290 @@ class Machine:
                     self.unlocked(q, ip if q == ip & ~(PAGE - 1) else at)
                     self.guard(q, PROT_R | PROT_X | (PROT_W if self.flips.get(q, 0) > 24 else 0))
             return True
-        if access in (U.UC_MEM_READ_UNMAPPED, U.UC_MEM_WRITE_UNMAPPED) and self.zero < 64 and at > 0xFFFF and at < 1 << 47:
-            self.zero += 1                                             # give it an empty page and see where it goes
+        def pages():                                                   # nobody wants this error: give it an empty page and see where it goes
+            if access not in (U.UC_MEM_READ_UNMAPPED, U.UC_MEM_WRITE_UNMAPPED) or self.zero >= 64 or not 0xFFFF < at < 1 << 47:
+                return False
+            self.zero += 1
             for q in {p, at + max(size, 1) - 1 & ~(PAGE - 1)}:
                 if q not in self.prot:
                     self.map(q, PAGE, PROT_R | PROT_W)
             return True
-        self.why = self.why or f"it crashed at {self.u.reg_read(self.IP):#x} (used address {at:#x})"
+        ip = self.u.reg_read(self.IP)
+        kind = 1 if access == U.UC_MEM_WRITE_UNMAPPED else 0 if access == U.UC_MEM_READ_UNMAPPED else 8
+        return self.trap(0xC0000005, ip, (kind, at), f"it crashed at {ip:#x} (used address {at:#x})", pages)
+
+    # ----- errors: real Windows hands them to the program's own error handlers, and malware hides its work in there -----
+    def reg_ids(self):
+        R = self.uc.x86_const
+        L = "RAX RCX RDX RBX RSP RBP RSI RDI R8 R9 R10 R11 R12 R13 R14 R15 RIP" if self.x64 else "EDI ESI EBX EDX ECX EAX EBP EIP ESP"
+        return {n: getattr(R, "UC_X86_REG_" + n) for n in L.split() + ["EFLAGS"]}
+
+    def regs(self):
+        return {n: self.u.reg_read(r) for n, r in self.reg_ids().items()}
+
+    def set_regs(self, g):
+        for n, r in self.reg_ids().items():
+            self.u.reg_write(r, g[n] & ((1 << 8 * self.P) - 1 if n != "EFLAGS" else 0xFFFFFFFF))
+
+    def context(self, g):
+        """The processor's state, laid out the way Windows shows it to error handlers."""
+        if self.x64:
+            b = bytearray(1232)
+            struct.pack_into("<I", b, 0x30, 0x10000B)
+            struct.pack_into("<I", b, 0x34, 0x1F80)
+            struct.pack_into("<I", b, 0x44, g["EFLAGS"])
+            for i, n in enumerate("RAX RCX RDX RBX RSP RBP RSI RDI R8 R9 R10 R11 R12 R13 R14 R15 RIP".split()):
+                struct.pack_into("<Q", b, 0x78 + 8 * i, g[n])
+            return bytes(b)
+        b = bytearray(716)
+        struct.pack_into("<I", b, 0, 0x10007)
+        for o, n in zip((0x9C, 0xA0, 0xA4, 0xA8, 0xAC, 0xB0, 0xB4, 0xB8, 0xC0, 0xC4), "EDI ESI EBX EDX ECX EAX EBP EIP EFLAGS ESP".split()):
+            struct.pack_into("<I", b, o, g[n])
+        for o, v in ((0x8C, 0x2B), (0x90, 0x53), (0x94, 0x2B), (0x98, 0x2B), (0xBC, 0x23), (0xC8, 0x2B)):
+            struct.pack_into("<I", b, o, v)
+        return bytes(b)
+
+    def from_context(self, at):
+        b = self.get(at, 1232 if self.x64 else 716)
+        if len(b) < 716:
+            return False
+        if self.x64:
+            g = {n: struct.unpack_from("<Q", b, 0x78 + 8 * i)[0] for i, n in enumerate("RAX RCX RDX RBX RSP RBP RSI RDI R8 R9 R10 R11 R12 R13 R14 R15 RIP".split())}
+            g["EFLAGS"] = struct.unpack_from("<I", b, 0x44)[0]
+        else:
+            g = {n: struct.unpack_from("<I", b, o)[0] for o, n in zip((0x9C, 0xA0, 0xA4, 0xA8, 0xAC, 0xB0, 0xB4, 0xB8, 0xC0, 0xC4), "EDI ESI EBX EDX ECX EAX EBP EIP EFLAGS ESP".split())}
+        self.set_regs(g)
+        return True
+
+    def ask(self, fn, args, then):
+        """Run one of the program's own functions. When it returns, then(answer) decides what happens next."""
+        sp = self.u.reg_read(self.SP) & ~0xF
+        if self.x64:
+            sp -= 0x48
+            for r, v in zip(self.ARG, args):
+                self.u.reg_write(r, v)
+            self.put(sp, self.ptr(self.find(self.mods["ntdll"], "MalpeelReturn")))
+        else:
+            sp -= 0x44
+            self.put(sp, self.ptr(self.find(self.mods["ntdll"], "MalpeelReturn")) + b"".join(self.ptr(v) for v in args))
+        self.u.reg_write(self.SP, sp)
+        self.u.reg_write(self.IP, fn)
+        self.inside = self.inside[-64:] + [(sp, then)]
+        return True
+
+    def answered(self):
+        r, sp = self.u.reg_read(self.AX) & 0xFFFFFFFF, self.u.reg_read(self.SP)
+        while self.inside:
+            at, then = self.inside.pop()
+            if at < sp <= at + 0x40:                    # handlers that jumped away instead of returning leave old entries behind
+                return then(r)
+        self.why = "its error handler returned to nowhere"
         return False
+
+    def trap(self, code, addr, info=(), why="", otherwise=None):
+        """Something went wrong in the program. Offer it to its error handlers in the same order as Windows."""
+        self.traps += 1
+        if self.traps > 5000:
+            raise Stop("it caused errors over and over to waste time")
+        g = self.regs()
+        s = {"code": code, "regs": g, "why": why, "otherwise": otherwise, "veh": list(self.veh), "n": 0}
+        sp = (g["RSP" if self.x64 else "ESP"] - 0x800) & ~0xF
+        rec, ctx, ptrs = sp + 0x20, sp + 0x100, sp
+        info = list(info)[:15]
+        b = struct.pack("<II", code, 0) + self.ptr(0) + self.ptr(addr) + struct.pack("<I", len(info)) + (b"\0" * 4 if self.x64 else b"") + b"".join(self.ptr(x) for x in info)
+        try:
+            self.put(rec, b)
+            self.put(ctx, self.context(g))
+            self.put(ptrs, self.ptr(rec) + self.ptr(ctx))
+        except Exception:
+            self.why = self.why or why
+            return False
+        self.u.reg_write(self.SP, sp)
+        s.update(rec=rec, ctx=ctx, ptrs=ptrs, sp=sp, frame=dict(g) if self.x64 else self.rptr(self.teb))
+        return self.offer(s)
+
+    def offer(self, s):
+        again = lambda r: self.from_context(s["ctx"]) if r == 0xFFFFFFFF else self.offer(s)      # -1: carry on where it stopped
+        self.u.reg_write(self.SP, s["sp"])
+        if s["veh"]:
+            return self.handling() and self.ask(s["veh"].pop(0), [s["ptrs"]], again)
+        s["n"] += 1
+        if s["n"] < 80 and (self.offer64(s) if self.x64 else self.offer32(s)):
+            return True
+        self.set_regs(s["regs"])
+        if s["otherwise"] and s["otherwise"]():
+            if self.uef and len(self.threads) < 8 and "uef" not in self.vars:       # carry on, but also try its last-resort handler afterwards
+                rec, ctx, at = self.alloc(160), self.alloc(1232), self.alloc(16)
+                self.put(rec, self.get(s["rec"], 160))
+                self.put(ctx, self.get(s["ctx"], 1232))
+                self.put(at, self.ptr(rec) + self.ptr(ctx))
+                self.vars["uef"] = 1
+                self.threads.append((self.uef, (at,)))
+            return True
+        if self.uef and not s.get("last"):
+            s["last"] = 1
+            self.u.reg_write(self.SP, s["sp"])
+            return self.handling() and self.ask(self.uef, [s["ptrs"]], lambda r: self.from_context(s["ctx"]) if r == 0xFFFFFFFF else self.gave_up(s))
+        return self.gave_up(s)
+
+    def gave_up(self, s):
+        self.why = self.why or s["why"]
+        return False
+
+    def handling(self):
+        self.log("note", "Something went wrong in it, and its own error handler took over. Many programs do this, and malware does it on purpose to lose scanners")
+        return True
+
+    def offer32(self, s):
+        rec = s["frame"]
+        if rec in (0, 0xFFFFFFFF) or len(self.get(rec, 8)) < 8:
+            return False
+        s["frame"], fn = self.rptr(rec), self.rptr(rec + 4)
+        return self.handling() and self.ask(fn, [s["rec"], rec, s["ctx"], s["sp"] + 0x10], lambda r: self.from_context(s["ctx"]) if r == 0 else self.offer(s))
+
+    def entry64(self, rip):
+        """The program's own notes on how to undo the function at this address: (start, end, notes, base)."""
+        H = self.pe.OPTIONAL_HEADER.DATA_DIRECTORY[3]
+        for base, at, size in [(self.base, self.base + H.VirtualAddress, H.Size)] + self.tables:
+            t = self.get(at, min(size, 0x200000)) if size else b""
+            lo, hi, r = 0, len(t) // 12 - 1, rip - base
+            while lo <= hi:
+                k = (lo + hi) // 2
+                a, z, u = struct.unpack_from("<III", t, 12 * k)
+                if r < a:
+                    hi = k - 1
+                elif r >= z:
+                    lo = k + 1
+                else:
+                    return a, z, u, base
+        return None
+
+    def undo64(self, g):
+        """Step out of one function. Answers (registers in its caller, its frame, its table of guarded parts)."""
+        N = "RAX RCX RDX RBX RSP RBP RSI RDI R8 R9 R10 R11 R12 R13 R14 R15".split()
+        c, e, table = dict(g), self.entry64(g["RIP"]), None
+        frame = g["RSP"]
+        if e:
+            a, _, u, base = e
+            for depth in range(8):
+                h = self.get(base + u, 4)
+                if len(h) < 4:
+                    return None
+                flags, pro, n, fr = h[0] >> 3, h[1], h[2], h[3]
+                w = struct.unpack(f"<{n}H", self.get(base + u + 4, 2 * n).ljust(2 * n, b"\0"))
+                off = g["RIP"] - base - a if not depth else 1 << 30
+                if fr & 15 and off >= pro and not depth:
+                    frame = g[N[fr & 15]] - (fr >> 4) * 16
+                i = 0
+                while i < n:
+                    at, op, x = w[i] & 255, w[i] >> 8 & 15, w[i] >> 12
+                    size = {1: 3 if x else 2, 4: 2, 5: 3, 8: 2, 9: 3}.get(op, 1)
+                    if at <= off:
+                        if op == 0:
+                            c[N[x]] = self.rptr(c["RSP"])
+                            c["RSP"] += 8
+                        elif op == 1:
+                            c["RSP"] += w[i + 1] | w[i + 2] << 16 if x else w[i + 1] * 8
+                        elif op == 2:
+                            c["RSP"] += x * 8 + 8
+                        elif op == 3:
+                            c["RSP"] = c[N[fr & 15]] - (fr >> 4) * 16
+                        elif op in (4, 5):
+                            c[N[x]] = self.rptr(frame + (w[i + 1] * 8 if op == 4 else w[i + 1] | w[i + 2] << 16))
+                    i += size
+                end = base + u + 4 + 2 * (n + n % 2)
+                if flags & 4:
+                    a, _, u = struct.unpack("<III", self.get(end, 12).ljust(12, b"\0"))
+                    continue
+                if flags & 1:
+                    table = end + 4
+                break
+        c["RIP"] = self.rptr(c["RSP"])
+        c["RSP"] += 8
+        return c, frame, table
+
+    def offer64(self, s):
+        g = s["frame"]
+        for _ in range(64):
+            todo = s.setdefault("todo", None)
+            if todo is None:
+                if not self.base <= g["RIP"] < self.base + self.size and not self.entry64(g["RIP"]):
+                    return False
+                try:
+                    r = self.undo64(g)
+                except (IndexError, struct.error):
+                    r = None
+                if not r:
+                    return False
+                s["next"], s["est"], table = r
+                todo, base = s["todo"], _ = [], 0
+                if table:
+                    base = (self.entry64(g["RIP"]) or (0, 0, 0, self.base))[3]
+                    n = int.from_bytes(self.get(table, 4), "little")
+                    rva = g["RIP"] - base - (1 if s.get("deep") else 0)
+                    if 0 < n < 200:
+                        for a, z, f, to in struct.iter_unpack("<IIII", self.get(table + 4, 16 * n).ljust(16 * n, b"\0")):
+                            if a <= rva < z and to and to < self.size and f < self.size:
+                                todo.append((base + f if f > 1 else 1, base + to))
+            if todo:
+                f, to = todo.pop(0)
+
+                def go(_=None):                        # undo everything down to this function and enter its error block
+                    n = dict(g)
+                    n["RIP"], n["RAX"] = to, s["code"]
+                    self.set_regs(n)
+                    return True
+                self.handling()
+                if f == 1:
+                    return go()
+                return self.ask(f, [s["ptrs"], s["est"]], lambda r: go() if r == 1 else self.from_context(s["ctx"]) if r == 0xFFFFFFFF else self.offer(s))
+            g = s["frame"] = s["next"]
+            s["todo"], s["deep"] = None, 1
+        return False
+
+    def cpu_error(self, why=""):
+        """The processor refused an instruction. Work out which error Windows would report."""
+        ip, R = self.u.reg_read(self.IP), self.uc.x86_const
+        b, fl = self.get(ip, 4), self.u.reg_read(R.UC_X86_REG_EFLAGS)
+        if self.get(ip - 2, 2) == b"\xcd\x2e":
+            return self.core_call()
+        if fl & 0x100:
+            self.u.reg_write(R.UC_X86_REG_EFLAGS, fl & ~0x100)
+            return self.trap(0x80000004, ip, (), f"it stopped at {ip:#x}: single step")
+        for back, code in ((b"\xcc", 0), (b"\xcd\x03", 0), (b"\xcd\x2d", 1)):
+            if self.get(ip - len(back), len(back)) == back and b[:1] not in (b"\xf6", b"\xf7"):
+                if not code:
+                    self.u.reg_write(self.IP, ip - len(back))
+                return self.trap(0x80000003, ip - len(back), (0,), f"it stopped itself at {ip:#x}")
+        if b[:2] == b"\xcd\x29" or self.get(ip - 2, 2) == b"\xcd\x29":
+            raise Stop("it shut itself down after one of its own safety checks failed")
+        op = b.lstrip(b"\x66\x67\x2e\x36\x3e\x26\x64\x65\xf2\xf3")
+        op = op[1:] if self.x64 and op[:1] and 0x40 <= op[0] < 0x50 else op
+        if op[:1] not in (b"\xf6", b"\xf7") and "21" in why:        # the browser's processor names the start of the block, so look ahead for the division
+            m = re.search(rb"[\xf6\xf7][\x30-\x3f\x70-\x7f\xb0-\xbf\xf0-\xff]", self.get(ip, 256))
+            if m:
+                ip += m.start() - (1 if self.x64 and m.start() and 0x40 <= self.get(ip + m.start() - 1, 1)[0] < 0x50 else 0)
+                self.u.reg_write(self.IP, ip)
+                op = b"\xf7"
+        if op[:1] in (b"\xf6", b"\xf7"):
+            return self.trap(0xC0000094, ip, (), f"it divided by zero at {ip:#x}")
+        if op[:1] == b"\xf1":
+            self.u.reg_write(self.IP, ip + 1)
+            return self.trap(0x80000004, ip + 1, (), f"it stopped itself at {ip:#x}")
+        if op[:1] in (b"\xc4", b"\xc5", b"\x62") and self.x64:
+            return self.trap(0xC000001D, ip, (), "it needs a newer processor than the VM has")
+        return self.trap(0xC000001D, ip, (), f"it used an instruction that doesn't exist at {ip:#x}")
+
+    def core_call(self):
+        """A program that skips Windows' normal calls and talks to its core directly. Security tools watch the normal calls, so malware goes around them."""
+        self.straight += 1
+        if self.straight == 1:
+            self.log("direct", "It asked the core of Windows directly, skipping the calls that security tools watch")
+        if self.straight > 2000:
+            self.why = "it talks to the Windows core directly"
+            return False
+        self.u.reg_write(self.AX, 0)
+        return True
 
     def nearest(self, page, at):
         m = next(((b, x) for b, x in self.bymod.items() if b <= at < b + x[1]), None)
@@ -448,8 +763,10 @@ class Machine:
         if not s:
             self.why = "it jumped into the middle of Windows"
             return False
-        self.calls += 1
         n = s[1]
+        if n == "MalpeelReturn":
+            return self.answered()
+        self.calls += 1
         self.counts[n] = self.counts.get(n, 0) + 1
         if len(self.calllog) < 4000 and self.counts[n] <= 50:
             self.calllog.append([s[0], n])          # the whole call sequence, in order, for professional eyes
@@ -460,6 +777,10 @@ class Machine:
             return True
         if self.counts[n] > 60_000:
             raise Stop(f"it called {n} over and over to waste time")
+        if n in ("RaiseException", "RtlRaiseException", "_CxxThrowException", "DebugBreak", "DbgBreakPoint", "NtRaiseException"):
+            return self.raised(s, n)
+        if n in ("NtContinue", "ZwContinue", "RtlRestoreContext"):
+            return self.from_context(self.arg(0))
         try:
             r = Windows.call(self, s[0], n)
         except Stop:
@@ -472,6 +793,25 @@ class Machine:
         self.u.reg_write(self.IP, self.rptr(sp))
         self.u.reg_write(self.SP, sp + self.P + (0 if self.x64 else self.bytes_of(s)))
         return True
+
+    def raised(self, s, n):
+        """The program reports an error by itself."""
+        a, sp = [self.arg(i) for i in range(4)], self.u.reg_read(self.SP)
+        self.u.reg_write(self.AX, 0)
+        self.u.reg_write(self.IP, self.rptr(sp))
+        self.u.reg_write(self.SP, sp + self.P + (0 if self.x64 else self.bytes_of(s)))
+        ip = self.u.reg_read(self.IP)
+        if "Break" in n:
+            return self.trap(0x80000003, ip, (0,), f"it stopped itself at {ip:#x}")
+        if n == "_CxxThrowException":
+            return self.trap(0xE06D7363, ip, (0x19930520, a[0], a[1], self.base if self.x64 else 0), "it raised an error that the VM could not follow")
+        if n == "RaiseException":
+            code, k = a[0] & 0xFFFFFFFF, min(a[2] & 0xFFFFFFFF, 15) if a[3] > 0xFFFF else 0
+            info = [self.rptr(a[3] + self.P * i) for i in range(k)]
+        else:
+            code, info = int.from_bytes(self.get(a[0], 4), "little"), []
+        quiet = code in (0x406D1388, 0x40010006, 0x4001000A)                  # only messages for a debugger
+        return self.trap(code, ip, info, "it raised an error that the VM could not follow", (lambda: True) if quiet else None)
 
     def bytes_of(self, s):
         """32-bit Windows calls clean up their own arguments, so the size matters."""
@@ -497,8 +837,10 @@ class Machine:
         else:
             sp -= 0x40
             self.put(sp, self.ptr(quit_at) + b"".join(self.ptr(v) for v in a))
+            self.put(self.teb, self.ptr(0xFFFFFFFF))
         self.u.reg_write(self.SP, sp)
         self.u.reg_write(self.IP, at)
+        self.inside = []
         while True:
             left = self.end - time.time()
             if left <= 0:
@@ -509,19 +851,29 @@ class Machine:
             except Stop:
                 raise
             except Exception as e:                  # traps arrive as errors from the emulator
-                if self.fault is None:
-                    ip = self.u.reg_read(self.IP)
-                    code = self.get(ip, 2)
-                    self.why = "it talks to the Windows core directly" if code in (b"\x0f\x05", b"\x0f\x34", b"\xcd\x2e") else f"it stopped at {ip:#x}: {e}"
-                    return
-                if not self.fix(*self.fault):
+                if not (self.cpu_error(str(getattr(e, "errno", e))) if self.fault is None else self.fix(*self.fault)):
                     return
                 continue
-            if self.u.reg_read(self.IP) == quit_at:
+            ip = self.u.reg_read(self.IP)
+            if self.direct:
+                self.direct = False
+                if not self.core_call():
+                    return
+            elif ip == quit_at:
                 return
+            elif self.get(ip - 1, 1) == b"\xf4":                          # only Windows itself may pause the processor
+                self.u.reg_write(self.IP, ip - 1)
+                if not self.trap(0xC0000096, ip - 1, (), f"it tried to pause the processor at {ip - 1:#x}"):
+                    return
+
+    def on_direct(self, *_):
+        self.direct = True
+        self.u.emu_stop()
 
     def run(self):
         U = self.uc
+        for i in (699, 700):                                                  # the "syscall" and "sysenter" instructions
+            self.u.hook_add(U.UC_HOOK_INSN, self.on_direct, None, 1, 0, i)
         self.end = time.time() + self.limit
         self.u.hook_add(U.UC_HOOK_MEM_WRITE_PROT | U.UC_HOOK_MEM_FETCH_PROT | U.UC_HOOK_MEM_READ_UNMAPPED | U.UC_HOOK_MEM_WRITE_UNMAPPED | U.UC_HOOK_MEM_FETCH_UNMAPPED, self.on_fault)
         entry = self.base + self.pe.OPTIONAL_HEADER.AddressOfEntryPoint
@@ -550,6 +902,11 @@ class Machine:
             starts += self.threads
             self.threads = []
         return self.result()
+
+    def early(self):
+        """Did it break before it was done? Leaving by itself is normal. A file that needs other files breaks on any computer without them."""
+        w = self.why
+        return bool(w) and not self.absent and not kill_kind(w) and not any(x in w for x in ("exited", "shut itself down", "sleep forever"))
 
     # ----- what came out -----
     def result(self):
@@ -582,7 +939,7 @@ class Machine:
             for x in programs(self.get(start, size)):
                 give("Program unlocked in memory.exe", x)
         unlocked = bool(out) and (len(self.dirty) >= 2 or bool(self.blobs))
-        return {"unlocked": unlocked, "layers": out, "events": self.events, "calls": self.calls, "why": self.why or "it finished", "files": [[k[:200], len(v)] for k, v in self.files.items()][:60], "calllog": [[d, c] for d, c in self.calllog],
+        return {"unlocked": unlocked, "layers": out, "events": self.events, "calls": self.calls, "why": self.why or "it finished", "early": self.early(), "absent": self.absent[:12], "files": [[k[:200], len(v)] for k, v in self.files.items()][:60], "calllog": [[d, c] for d, c in self.calllog],
                 "top": sorted(self.counts.items(), key=lambda x: -x[1])[:12]}
 
     def slots(self, mem, rva0=0):
@@ -662,7 +1019,7 @@ class Windows:
         GetVolumeInformation GetDiskFreeSpaceEx GetFileSizeEx SetFilePointerEx CopyFile MoveFile MoveFileEx RemoveDirectory GetComputerNameEx EnumWindows EnumDisplayMonitors GetMonitorInfo GetProcessTimes GetTokenInformation Wow64DisableWow64FsRedirection
         SetFileTime GetFileTime DeviceIoControl WriteConsole GetConsoleMode SetConsoleMode ReadProcessMemory GetThreadContext SetThreadContext Wow64GetThreadContext Wow64SetThreadContext DuplicateHandle InitOnceExecuteOnce InitializeSListHead""".split())
     HANDLE = set("""OpenProcess CreateMutex CreateMutexEx CreateEvent CreateEventEx OpenEvent CreateSemaphore CreateFileMapping OpenMutex CreateToolhelp32Snapshot GetProcessHeap HeapCreate CreateJobObject InternetOpen WinHttpOpen CreateWindowEx GetDC LoadIcon LoadCursor
-        RegisterClass RegisterClassEx OpenSCManager OpenService CreateService socket WSASocket GetDesktopWindow GetForegroundWindow OpenThread CreateIoCompletionPort CreateWaitableTimer AddVectoredExceptionHandler AddVectoredContinueExceptionHandler GetStdHandle
+        RegisterClass RegisterClassEx OpenSCManager OpenService CreateService socket WSASocket GetDesktopWindow GetForegroundWindow OpenThread CreateIoCompletionPort CreateWaitableTimer AddVectoredContinueExceptionHandler GetStdHandle
         SetWindowsHookEx CreateCompatibleDC CreateCompatibleBitmap SelectObject LoadImage GlobalFindAtom RegisterClipboardFormat CreateThreadpoolTimer CreateThreadpoolWork BeginPaint GetWindowDC GetStockObject CreateSolidBrush LoadMenu LoadAccelerators""".split())
 
     @staticmethod
@@ -788,6 +1145,10 @@ class Windows:
         if a(1) < 0x10000:
             return m.find(a(0), m.ordinal(m.bymod.get(a(0), ("x",))[0] + ".dll", a(1)))
         n = m.text(a(1))
+        lib = m.bymod.get(a(0), ("",))[0]
+        if not m.x64 and lib in table() and n not in m.bymod[a(0)][2] and not any(n in d for d in table().values()):
+            m.err = 127                                    # unknown size of arguments: say this Windows doesn't have it, as older ones do
+            return 0
         r = m.find(a(0), n)
         import deep, re
         if re.search(r"(?i)^(AmsiScanBuffer|AmsiInitialize|EtwEventWrite|EtwNotificationRegister|NtTraceEvent|DbgUiRemoteBreakin)$", n):
@@ -890,7 +1251,31 @@ class Windows:
     x_FlsGetValue = x_TlsGetValue
     def x_EncodePointer(m, a, T, w): return a(0)
     x_DecodePointer = x_RtlEncodePointer = x_RtlDecodePointer = x_EncodePointer
-    def x_SetUnhandledExceptionFilter(m, a, T, w): return 0
+    def x_SetUnhandledExceptionFilter(m, a, T, w): old, m.uef = m.uef, a(0); return old
+    def x_AddVectoredExceptionHandler(m, a, T, w): m.veh.insert(0 if a(0) else len(m.veh), a(1)); return a(1)
+    x_RtlAddVectoredExceptionHandler = x_AddVectoredExceptionHandler
+    def x_RemoveVectoredExceptionHandler(m, a, T, w): m.veh = [h for h in m.veh if h != a(0)]; return 1
+    x_RtlRemoveVectoredExceptionHandler = x_RemoveVectoredExceptionHandler
+    def x_RtlUnwind(m, a, T, w):
+        if not m.x64 and a(0): m.put(m.teb, m.ptr(a(0)))
+        return a(3)
+    def x_RtlAddFunctionTable(m, a, T, w): m.tables = m.tables[-7:] + [(a(2), a(0), 12 * min(a(1), 100_000))]; return 1
+    def x_RtlCaptureContext(m, a, T, w):
+        g, sp = m.regs(), m.u.reg_read(m.SP)
+        g["RIP" if m.x64 else "EIP"], g["RSP" if m.x64 else "ESP"] = m.rptr(sp), sp + m.P
+        m.put(a(0), m.context(g))
+        return 0
+    def not_mine(m, a, T, w): return 1                    # a library's error handler that says: ask the next one
+    x__except_handler2 = x__except_handler3 = x__except_handler4_common = x__except_handler4 = x___CxxFrameHandler = x___CxxFrameHandler2 = x___CxxFrameHandler3 = x___C_specific_handler = not_mine
+    def locked(m, at, new):
+        old = int.from_bytes(m.get(at, 4), "little")
+        m.put(at, struct.pack("<I", new(old) & 0xFFFFFFFF))
+        return old
+    def x_InterlockedIncrement(m, a, T, w): return Windows.locked(m, a(0), lambda v: v + 1) + 1
+    def x_InterlockedDecrement(m, a, T, w): return Windows.locked(m, a(0), lambda v: v - 1) - 1
+    def x_InterlockedExchange(m, a, T, w): v = a(1); return Windows.locked(m, a(0), lambda _: v)
+    def x_InterlockedExchangeAdd(m, a, T, w): v = a(1); return Windows.locked(m, a(0), lambda o: o + v)
+    def x_InterlockedCompareExchange(m, a, T, w): n, c = a(1), a(2); return Windows.locked(m, a(0), lambda o: n if o == c else o)
     def x_ExitProcess(m, a, T, w): raise Stop("it exited by itself")
     x_exit = x__exit = x_TerminateSelf = x_abort = x__amsg_exit = x_ExitThread = x_RtlExitUserProcess = x_NtTerminateProcess = x__cexit_never = x_ExitProcess
     def x_TerminateProcess(m, a, T, w):
@@ -1047,6 +1432,77 @@ class Windows:
     x___acrt_iob_func = x___iob_func
     def x__errno(m, a, T, w): return Windows.cell(m, "errno")
     def x___lconv_init(m, a, T, w): return 0
+    def command_line(m, wide):
+        k = ("cmdline", wide)
+        if k not in m.vars:
+            m.vars[k] = m.alloc(700)
+            Windows.give(m, m.vars[k], 340, f'"{Windows.HOME}\\Downloads\\{m.name}"', wide)
+        return m.vars[k]
+    def x___p___wargv(m, a, T, w): return Windows.cell(m, "wargvp", Windows.args(m, True))
+    def x___p___initenv(m, a, T, w): return Windows.cell(m, "envp", Windows.cell(m, "env"))
+    x___p___winitenv = x___p__wenviron = x___p___initenv
+    def x__get_initial_narrow_environment(m, a, T, w): return Windows.cell(m, "env")
+    x__get_initial_wide_environment = x__get_initial_narrow_environment
+    def x__get_narrow_winmain_command_line(m, a, T, w): return Windows.command_line(m, False) + len(f'"{Windows.HOME}\\Downloads\\{m.name}"')
+    def x__get_wide_winmain_command_line(m, a, T, w): return Windows.command_line(m, True) + 2 * len(f'"{Windows.HOME}\\Downloads\\{m.name}"')
+    def x___p__acmdln(m, a, T, w): return Windows.cell(m, "acmdlnp", Windows.command_line(m, False))
+    def x___p__wcmdln(m, a, T, w): return Windows.cell(m, "wcmdlnp", Windows.command_line(m, True))
+    def x_CommandLineToArgv(m, a, T, w):
+        if a(1) > 0xFFFF: m.put(a(1), struct.pack("<I", 1))
+        return Windows.args(m, True)
+    def x__aligned_malloc(m, a, T, w):
+        n, k = a(0), min(max(a(1), 16), 1 << 16)
+        return m.alloc(n + k) + k - 1 & ~(k - 1) if n < MEMORY else 0
+    def x___current_exception(m, a, T, w): return Windows.cell(m, "now_error")
+    def x___current_exception_context(m, a, T, w): return Windows.cell(m, "now_context")
+    def x_HeapSize(m, a, T, w): return m.sizes.get(a(2), -1)
+    x_RtlSizeHeap = x_HeapSize
+    def x__msize(m, a, T, w): return m.sizes.get(a(0), -1)
+    x_GlobalSize = x_LocalSize = x__msize
+    def x_InitOnceBeginInitialize(m, a, T, w):
+        first = m.rptr(a(0)) == 0
+        if a(2) > 0xFFFF: m.put(a(2), struct.pack("<I", int(first)))
+        return 1
+    def x_InitOnceComplete(m, a, T, w): m.put(a(0), m.ptr(2)); return 1
+    def x_AppPolicyGetProcessTerminationMethod(m, a, T, w): m.put(a(1), bytes(4)); return 0
+    x_AppPolicyGetThreadInitializationType = x_AppPolicyGetWindowingModel = x_AppPolicyGetShowDeveloperDiagnostic = x_AppPolicyGetProcessTerminationMethod
+    def x_ProcessPrng(m, a, T, w): m.put_guarded(a(0), bytes((m.tick() * 73 + i * 151 >> 3) & 255 for i in range(min(a(1), 4096)))); return 1
+    def x_VerSetConditionMask(m, a, T, w): return 1
+    def x_VerifyVersionInfo(m, a, T, w): return 1
+    def x_GetACP(m, a, T, w): return 1252
+    x_GetOEMCP = x_GetConsoleOutputCP = x_GetConsoleCP = x_GetACP
+    def x_GetFileType(m, a, T, w): return 2
+    def x_FindFirstFile(m, a, T, w): m.err = 2; return -1
+    x_FindFirstFileEx = x_FindFirstFile
+    def x_GetFullPathName(m, a, T, w):
+        t = T(0)
+        t = t if re.match(r"[A-Za-z]:|\\\\", t) else f"{Windows.HOME}\\Downloads\\{t}"
+        if a(1) <= len(t): return len(t) + 1
+        if a(3) > 0xFFFF: m.put(a(3), m.ptr(a(2) + (t.rfind("\\") + 1) * (2 if w else 1)))
+        return Windows.give(m, a(2), a(1), t, w)
+
+    # text calls that answer with a place inside the text
+    def seek(m, at, i, wide): return at + i * (2 if wide else 1) if i >= 0 else 0
+    def x_strchr(m, a, T, w): c = a(1) & 255; return Windows.seek(m, a(0), (m.text(a(0), False, 1 << 16) + "\0").find(chr(c)), False)
+    def x_strrchr(m, a, T, w): c = a(1) & 255; return Windows.seek(m, a(0), (m.text(a(0), False, 1 << 16) + "\0").rfind(chr(c)), False)
+    def x_wcschr(m, a, T, w): c = a(1) & 0xFFFF; return Windows.seek(m, a(0), (m.text(a(0), True, 1 << 16) + "\0").find(chr(c)), True)
+    def x_wcsrchr(m, a, T, w): c = a(1) & 0xFFFF; return Windows.seek(m, a(0), (m.text(a(0), True, 1 << 16) + "\0").rfind(chr(c)), True)
+    def x_strstr(m, a, T, w): return Windows.seek(m, a(0), m.text(a(0), False, 1 << 16).find(m.text(a(1))), False)
+    def x_wcsstr(m, a, T, w): return Windows.seek(m, a(0), m.text(a(0), True, 1 << 16).find(m.text(a(1), True)), True)
+    def x_wcscmp(m, a, T, w): return Windows.cmp(m.text(a(0), True), m.text(a(1), True))
+    def x_wcsncmp(m, a, T, w): return Windows.cmp(m.text(a(0), True)[:a(2)], m.text(a(1), True)[:a(2)])
+    def x__wcsnicmp(m, a, T, w): return Windows.cmp(m.text(a(0), True).lower()[:a(2)], m.text(a(1), True).lower()[:a(2)])
+    def x__strnicmp(m, a, T, w): return Windows.cmp(m.text(a(0)).lower()[:a(2)], m.text(a(1)).lower()[:a(2)])
+    def x_wcscpy(m, a, T, w): Windows.give(m, a(0), 1 << 20, m.text(a(1), True, 1 << 16), True); return a(0)
+    def x_wcscat(m, a, T, w): Windows.give(m, a(0), 1 << 20, m.text(a(0), True, 1 << 16) + m.text(a(1), True, 1 << 16), True); return a(0)
+    def x_strncpy(m, a, T, w):
+        n = min(a(2), 1 << 20)
+        m.put_guarded(a(0), m.text(a(1), False, 1 << 16).encode("latin-1")[:n].ljust(n, b"\0"))
+        return a(0)
+    def x_wcsncpy(m, a, T, w):
+        n = min(a(2), 1 << 20)
+        m.put_guarded(a(0), m.text(a(1), True, 1 << 16)[:n].encode("utf-16-le").ljust(2 * n, b"\0"))
+        return a(0)
     def x__onexit(m, a, T, w): return a(0)
 
 
@@ -1267,13 +1723,24 @@ class WebProcessor:
         return r.to_bytes()
 
     def reg_read(self, r): return int(self.js.get(r))
-    def reg_write(self, r, v): self.js.set(r, str(v))
-    def hook_add(self, kind, cb, *_): self.cb = cb
+    def reg_write(self, r, v):
+        if isinstance(v, tuple):
+            self.js.table(r, v[1], v[2])
+        else:
+            self.js.set(r, str(v))
+    def hook_add(self, kind, cb, *_):
+        if kind == 2:
+            self.on_direct = cb
+        else:
+            self.cb = cb
+    def emu_stop(self): pass                              # emu.js has already stopped it
 
     def emu_start(self, at, until, timeout, count):
-        err, fault, late = json.loads(self.js.run(str(at), str(until), max(1, timeout // 1000)))
+        err, fault, late, direct = json.loads(self.js.run(str(at), str(until), max(1, timeout // 1000)))
         if late:
             raise Stop("ran out of time")
+        if direct:
+            return self.on_direct()
         if err or fault:
             if fault:
                 self.cb(self, fault[0], int(fault[1]), fault[2], 0, None)
@@ -1282,8 +1749,8 @@ class WebProcessor:
     def close(self): self.js.close()
 
 
-CONSTS = {"uc": {'UC_ARCH_X86': 4, 'UC_HOOK_MEM_FETCH_PROT': 512, 'UC_HOOK_MEM_FETCH_UNMAPPED': 64, 'UC_HOOK_MEM_READ_UNMAPPED': 16, 'UC_HOOK_MEM_WRITE_PROT': 256, 'UC_HOOK_MEM_WRITE_UNMAPPED': 32, 'UC_MEM_FETCH_PROT': 24, 'UC_MEM_READ_UNMAPPED': 19, 'UC_MEM_WRITE_PROT': 22, 'UC_MEM_WRITE_UNMAPPED': 20, 'UC_MODE_32': 4, 'UC_MODE_64': 8},
-          "x86": {'UC_X86_REG_EAX': 19, 'UC_X86_REG_EIP': 26, 'UC_X86_REG_ESP': 30, 'UC_X86_REG_GS_BASE': 251, 'UC_X86_REG_R8': 106, 'UC_X86_REG_R9': 107, 'UC_X86_REG_RAX': 35, 'UC_X86_REG_RCX': 38, 'UC_X86_REG_RDX': 40, 'UC_X86_REG_RIP': 41, 'UC_X86_REG_RSP': 44}}          # same numbers as the unicorn package
+CONSTS = {"uc": {'UC_ARCH_X86': 4, 'UC_HOOK_INSN': 2, 'UC_HOOK_MEM_FETCH_PROT': 512, 'UC_HOOK_MEM_FETCH_UNMAPPED': 64, 'UC_HOOK_MEM_READ_UNMAPPED': 16, 'UC_HOOK_MEM_WRITE_PROT': 256, 'UC_HOOK_MEM_WRITE_UNMAPPED': 32, 'UC_MEM_FETCH_PROT': 24, 'UC_MEM_READ_UNMAPPED': 19, 'UC_MEM_WRITE_PROT': 22, 'UC_MEM_WRITE_UNMAPPED': 20, 'UC_MODE_32': 4, 'UC_MODE_64': 8},
+          "x86": {'UC_X86_REG_RAX': 35, 'UC_X86_REG_RBX': 37, 'UC_X86_REG_RCX': 38, 'UC_X86_REG_RDX': 40, 'UC_X86_REG_RSI': 43, 'UC_X86_REG_RDI': 39, 'UC_X86_REG_RBP': 36, 'UC_X86_REG_RSP': 44, 'UC_X86_REG_R8': 106, 'UC_X86_REG_R9': 107, 'UC_X86_REG_R10': 108, 'UC_X86_REG_R11': 109, 'UC_X86_REG_R12': 110, 'UC_X86_REG_R13': 111, 'UC_X86_REG_R14': 112, 'UC_X86_REG_R15': 113, 'UC_X86_REG_RIP': 41, 'UC_X86_REG_EAX': 19, 'UC_X86_REG_EBX': 21, 'UC_X86_REG_ECX': 22, 'UC_X86_REG_EDX': 24, 'UC_X86_REG_ESI': 29, 'UC_X86_REG_EDI': 23, 'UC_X86_REG_EBP': 20, 'UC_X86_REG_ESP': 30, 'UC_X86_REG_EIP': 26, 'UC_X86_REG_EFLAGS': 25, 'UC_X86_REG_GS_BASE': 251, 'UC_X86_REG_GDTR': 243, 'UC_X86_REG_FS': 32, 'UC_X86_REG_CS': 11, 'UC_X86_REG_SS': 49, 'UC_X86_REG_DS': 17, 'UC_X86_REG_ES': 28}}          # same numbers as the unicorn package
 
 
 def web_module(make, to_js, consts=CONSTS):

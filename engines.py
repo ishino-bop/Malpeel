@@ -74,9 +74,14 @@ def load(folder):
     return ready
 
 
+NOISY = {"skip20_sqllang_hook"}      # also matches ordinary software such as CMake
+
+
 def tidy(matches):
     out = []
     for name, meta in matches:
+        if name in NOISY:
+            continue
         s = meta.get("score", 75)
         out.append({"rule": name, "about": str(meta.get("description", ""))[:200], "author": str(meta.get("author", "unknown"))[:80], "score": int(s) if str(s).isdigit() else 75,
                     "link": str(meta.get("reference", ""))[:200]})

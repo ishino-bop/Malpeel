@@ -355,6 +355,7 @@ def _what_it_is(r):
 
 MISSED = {"many": "It holds too many files to open them all. {n} that could be harmful were not opened", "deep": "It has too many layers of archives inside each other", "big": "Too big to unpack: {name}",
           "locked": "Locked with a password, or damaged: {name}", "installer": "An installer that malpeel can't open: {name}", "long": "Very long, so only the parts that looked odd were unscrambled: {name}", "stalled": "It kept the VM busy until its time or memory ran out, so its ending was not seen. Malware can do this on purpose",
+          "early": "It broke off partway on the VM, so what it does after that was not seen: {name}",
           "wrecked": "The VM broke or could not start, so this was only read: {name}", "broken": "Damaged, or broken on purpose: {name}"}
 def missed_text(m):
     return MISSED[m[0]].format(name=m[1] or "a file inside", n=f"{m[2]:,}" if m[2] else "Some")

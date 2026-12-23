@@ -23,6 +23,7 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: {python-version: "3.13"}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -44,7 +45,9 @@ jobs:
         id: live
         if: github.event_name == 'schedule'
         continue-on-error: true
-        run: python3 tools/check_live.py "${{ steps.pages.outputs.base_url }}"
+        env:
+          SITE: ${{ steps.pages.outputs.base_url }}
+        run: python3 tools/check_live.py "$SITE"
       - name: Sign a record of where the offline copy came from
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with: {subject-path: site/malpeel-offline.html}
