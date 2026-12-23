@@ -7,7 +7,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-CHANGES = {"db.json", "rules.json", "abilities.json", "malpeel-offline.html"}      # these hold the threat list, which is new every time
+CHANGES = {"db.json", "rules.json", "abilities.json", "sigma.json", "malpeel-offline.html"}      # these hold the threat list, which is new every time
 
 
 def parts(name, data):

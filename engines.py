@@ -33,6 +33,9 @@ def load(folder):
     if (folder / "abilities.json").exists():
         abilities.load(folder / "abilities.json")
         ready.append("ability rules")
+    if (folder / "sigma.json").exists():
+        import sigma
+        ready.append(f"{sigma.load(folder / 'sigma.json'):,} Sigma rules")
     if (folder / "rules.json").exists():
         try:
             import yara_x

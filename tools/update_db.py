@@ -150,6 +150,30 @@ def parse_addresses(text):
     return out
 
 
+SIGMA_ZIP = "https://codeload.github.com/SigmaHQ/sigma/zip/refs/heads/master"
+SIGMA_KINDS = {"process_creation", "registry_set", "registry_event", "registry_add", "file_event", "ps_script", "dns_query", "network_connection"}
+
+
+def pack_sigma(blob):
+    """SigmaHQ behavior rules, cut down to the kinds of events that malpeel's VM can see."""
+    import yaml
+    out = []
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        for n in z.namelist():
+            if not re.search(r"^[^/]+/rules(?:-emerging-threats)?/.+\.yml$", n):
+                continue
+            try:
+                d = yaml.load(z.read(n), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+                src = d["logsource"]
+                if d.get("level") not in ("medium", "high", "critical") or src.get("category") not in SIGMA_KINDS or src.get("product") not in ("windows", "linux", None) or d.get("status") in ("deprecated", "unsupported"):
+                    continue
+                det = json.loads(json.dumps(d["detection"], default=str))
+                out.append({"t": str(d["title"])[:140], "l": d["level"], "a": re.sub(r"\s+", " ", str(d.get("author", "unknown")))[:100], "i": str(d["id"]), "c": src["category"], "p": src.get("product"), "d": det})
+            except (yaml.YAMLError, KeyError, TypeError, AttributeError):
+                continue
+    return out
+
+
 def parse_bazaar(text):
     """first_seen, sha256, md5, sha1, reporter, file_name, type, mime, signature, ..."""
     out = {}
@@ -159,6 +183,22 @@ def parse_bazaar(text):
             name = tidy(row[8])
             out[row[1][:32]] = ["" if name.lower() in ("na", "n/a", "null") else name, "MalwareBazaar", row[0][:10]]
     return out
+
+
+def parse_similar(text, limit=4000):
+    """Near-copy codes and import fingerprints from the same list: ([[tlsh, name]], {imphash: name}). Files without a family name are left out."""
+    near, imp, clash = [], {}, set()
+    for row in csv.reader(io.StringIO("\n".join(l for l in text.splitlines() if l and not l.startswith("#"))), skipinitialspace=True):
+        name = tidy(row[8]) if len(row) > 13 else ""
+        if not name or name.lower() in ("na", "n/a", "null"):
+            continue
+        if re.fullmatch(r"(?:T1)?[0-9A-Fa-f]{70}", row[13].strip()) and len(near) < limit:
+            near.append([row[13].strip().upper().removeprefix("T1"), name])
+        h = row[11].strip().lower()
+        if re.fullmatch(r"[0-9a-f]{32}", h):
+            if imp.setdefault(h, name) != name:
+                clash.add(h)                      # shared by several families, so it says little (packers and frameworks do this)
+    return near, {k: v for k, v in imp.items() if k not in clash}
 
 
 def build(old, sb_hashes, sb_addresses, bazaar, now):
@@ -216,16 +256,28 @@ def main():
         lab_info.append({"name": lab, "url": f"https://github.com/{repo}", "license": lic, "updated": newest, "fingerprints": len(h), "servers": len(a), "rules": len(y)})
         print(f"{lab}: {len(h):,} fingerprints, {len(a):,} servers, {len(y):,} rule files, last changed {newest}")
     hashes = {**drivers, **hashes}
-    bazaar, key = {}, os.environ.get("ABUSECH_AUTH_KEY", "")
+    bazaar, near, imp, key = {}, [], {}, os.environ.get("ABUSECH_AUTH_KEY", "")
     if key:
         try:
-            bazaar = parse_bazaar(get(f"https://mb-api.abuse.ch/v2/files/exports/{key}/recent.csv"))
+            table = get(f"https://mb-api.abuse.ch/v2/files/exports/{key}/recent.csv")
+            bazaar, (near, imp) = parse_bazaar(table), parse_similar(table)
             if not bazaar:
                 print("MalwareBazaar's list was empty or in a new format.")
         except Exception as e:                # never print the URL: it holds the key
             print(f"MalwareBazaar download failed: {type(e).__name__}")
     db = build(old if key else {}, hashes, addresses, bazaar, datetime.datetime.now(datetime.timezone.utc))
     db["labs"] = lab_info
+    if near:
+        db["similar"], db["imphash"] = near, imp
+    try:
+        with urllib.request.urlopen(SIGMA_ZIP, timeout=180) as r:
+            behavior = pack_sigma(r.read())
+        if len(behavior) > 1000:
+            with open(os.path.join(os.path.dirname(out) or ".", "sigma.json"), "w") as f:
+                json.dump({"source": "Sigma rules by SigmaHQ and contributors, https://github.com/SigmaHQ/sigma, Detection Rule License 1.1", "rules": behavior}, f, separators=(",", ":"))
+        print(f"{len(behavior):,} Sigma behavior rules")
+    except (OSError, zipfile.BadZipFile, ImportError) as e:
+        print(f"Sigma rules not refreshed: {type(e).__name__}")
     try:
         with urllib.request.urlopen(SB_ZIP, timeout=120) as r:
             rules, left, lic = pack_rules(r.read())

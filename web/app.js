@@ -324,6 +324,8 @@ function drawEngines(r, deep) {
   $("enginelist").replaceChildren(...L.map((e) => { const li = el("li"); li.append(el("span", T("eng_" + e.state), "s " + ({ info: "skipped", cut: "warn" }[e.state] || e.state)), el("b", e.engine), el("span", e.detail || e.about, "d")); return li; }));
 }
 
+function inner(r) { return [r, ...(r.layers || []), ...(r.contents || [])].flatMap((x, i) => i ? inner(x) : [x]); }
+
 function rows(id, list, make) {
   $(id).hidden = !list.length;
   $(id + "list").replaceChildren(...list.map(make));
@@ -386,6 +388,9 @@ function show(r, files, can, auto) {
   v.replaceChildren(el("b", title), el("p", advice), el("p", `This is ${r.label}, ${r.size.toLocaleString()} bytes.`));
   for (const m of r.family_matches) v.append(el("p", `${m.family}, ${m.strength} match. ${m.about}`));
   drawEngines(r);
+  const seen = new Set(), sig = inner(r).flatMap((x) => x.sigma || []).filter((h) => !seen.has(h.id) && seen.add(h.id));
+  rows("sigma", sig, (h) => { const li = el("li"); li.append(el("span", T("lv_" + h.level), "s " + (h.level === "medium" ? "warn" : "bad")), el("b", h.title)); if (h.saw && h.saw !== "script text") li.append(el("code", h.saw.replace(/http/gi, "hxxp"), "d")); li.append(el("small", T(h.sure ? "sg_sure" : "sg_text") + " " + T("sg_by") + " " + h.author, "d")); return li; });
+  $("missedlink").href = "https://github.com/Ishino-bop/Malpeel/issues/new?" + new URLSearchParams({ template: "wrong-result.yml", title: `Wrong result: ${r.sha256.slice(0, 16)}`, sha: r.sha256, verdict: `${r.verdict}, score ${r.score}/100, ${r.label}`, expected: `VirusTotal page: https://www.virustotal.com/gui/file/${r.sha256}\nEngines that flag it there: ` });
   const ran = r.checks.filter((c) => c.state !== "skipped"), hit = ran.filter((c) => c.state !== "clear");
   $("count").textContent = `${hit.length} of ${ran.length} raised a flag. These are malpeel's own checks, not antivirus brands.`;
   $("checks").replaceChildren(...ran.map((c) => {
@@ -490,7 +495,7 @@ function show(r, files, can, auto) {
     ["MalwareBazaar", "https://bazaar.abuse.ch/browse.php?search=sha256%3A" + h],
     ["Triage", "https://tria.ge/s?q=" + h], ["Hybrid Analysis", "https://www.hybrid-analysis.com/sample/" + h],
   ].map(([n, u]) => { const a = el("a", n); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; }));
-  addDetail("Fingerprints", `SHA-256  ${r.sha256}\nSHA-1    ${r.sha1}\nMD5      ${r.md5}${r.pe?.imphash ? "\nImports  " + r.pe.imphash : ""}${r.pe ? "\nAuthentihash  " + r.pe.authentihash : ""}`);
+  addDetail("Fingerprints", `SHA-256  ${r.sha256}\nSHA-1    ${r.sha1}\nMD5      ${r.md5}${r.pe?.imphash ? "\nImports  " + r.pe.imphash : ""}${r.pe ? "\nAuthentihash  " + r.pe.authentihash : ""}${r.pe?.richhash ? "\nRich header  " + r.pe.richhash : ""}${r.tlsh ? "\nTLSH     " + r.tlsh : ""}`);
   const i = r.iocs, all = i ? [...i.urls, ...i.ips, ...i.domains] : [];
   if (all.length) addDetail(`Addresses found (${all.length})`, "Made unclickable. Ordinary programs contain addresses too.\n\n" + all.join("\n"));
   if (r.rules?.length) addDetail(`Expert rules that matched (${r.rules.length})`, r.rules.map((x) => `${x.rule}\n  ${x.about}\n  Score ${x.score}. By ${x.author}. ${x.link}`).join("\n\n") + "\n\nFrom Signature-Base, Detection Rule License 1.1");

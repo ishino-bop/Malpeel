@@ -81,7 +81,7 @@ TEXT = [
     ("wipes disks or logs", r"\brm\s+-\w*r\w*\s+(?:--no-preserve-root\s+)?/(?:\s|\*|var/log)|dd\s+if=/dev/(?:zero|u?random)\s+of=/dev/(?:sd|nvme|disk|mmcblk)|\bHISTFILE=/dev/null|unset HISTFILE", 25),
     ("ransomware wording or backup deletion", r"vssadmin(\.exe)?\s+delete\s+shadows|your files (have been|are) encrypted", 40),
 ]
-CHECKS = [("hash", "Known malware hash"), ("family", "Malware family markers"), ("rules", "Expert detection rules"), ("clam", "ClamAV antivirus"), ("servers", "Known attack servers"), ("disguise", "Disguised as something else"),
+CHECKS = [("hash", "Known malware hash"), ("family", "Malware family markers"), ("rules", "Expert detection rules"), ("sigma", "Behavior rules"), ("similar", "Near-copy of known malware"), ("clam", "ClamAV antivirus"), ("servers", "Known attack servers"), ("disguise", "Disguised as something else"),
           ("driver", "Drivers attackers abuse"), ("abilities", "Risky abilities"), ("text", "Suspicious text"), ("packing", "Packed or encrypted parts"),
           ("script", "Script behavior"), ("document", "Document tricks"), ("virtual", "Virtual run"), ("app", "App permissions"), ("email", "Email tricks"),
           ("hidden", "Programs hidden inside"), ("structure", "Program structure"), ("archive", "Files inside the archive")]
@@ -199,6 +199,10 @@ def look_at_pe(data):
     except (ValueError, OverflowError, OSError):
         r["built"] = "invalid"
     r["imphash"] = pe.get_imphash()
+    try:
+        r["richhash"] = pe.get_rich_header_hash() or ""
+    except Exception:
+        r["richhash"] = ""
     r["dotnet"] = pe.OPTIONAL_HEADER.DATA_DIRECTORY[14].VirtualAddress != 0
     r["has_signature_block"] = pe.OPTIONAL_HEADER.DATA_DIRECTORY[4].Size > 0
     r["authentihash"], r["signature"] = signature(pe, data)
@@ -246,7 +250,7 @@ def check_list(r, exact):
     k = r["real_type"]
     exe, zipped = k in PROGRAMS, "contents" in r
     applies = {"abilities": exe, "packing": exe, "hidden": k == "exe" or bool(r["layers"]), "structure": k not in ("text", "script"),
-               "script": k == "script", "document": k in ("office", "ole", "rtf", "pdf", "lnk", "html"), "email": k == "email", "virtual": "virtual" in r, "app": k in ("apk", "extension", "crx"), "rules": engines.RULES is not None, "clam": r.get("clamav") is not None,
+               "script": k == "script", "document": k in ("office", "ole", "rtf", "pdf", "lnk", "html"), "email": k == "email", "virtual": "virtual" in r, "app": k in ("apk", "extension", "crx"), "rules": engines.RULES is not None, "sigma": bool(r.get("sigma")) or "virtual" in r or k == "script", "similar": bool(DB.get("similar") or DB.get("imphash")) and exe, "clam": r.get("clamav") is not None,
                "driver": k == "exe" and bool(DB["hashes"]), "archive": zipped, "text": "iocs" in r, "servers": "iocs" in r and bool(DB["addresses"])}
     out = []
     for key, name in CHECKS:
@@ -267,6 +271,8 @@ def check_list(r, exact):
 # Every engine gets its own line, like the vendors on VirusTotal: (key, name, what it is, the checks it answers for)
 ENGINES = [("list", "Fingerprint lists", "Known malware files and abused drivers, from public research labs", ("hash", "driver")),
            ("yara", "YARA-X", "Expert detection rules, on VirusTotal's own open-source engine", ("rules",)),
+           ("sigma", "Sigma", "Behavior rules by the SigmaHQ project, matched against what it did and the commands in it", ("sigma",)),
+           ("similar", "TLSH and imphash", "Is it a near-copy of recent malware?", ("similar",)),
            ("family", "malpeel families", "Marks that belong to certain malware families", ("family",)),
            ("servers", "Attack server list", "Addresses that criminals are known to use", ("servers",)),
            ("capa", "capa", "Reads what the program's code is able to do", ("abilities",)),
@@ -290,6 +296,11 @@ def engine_list(r):
             mine = [x for x in parts if "virtual" in x and not x.get("unlock")]
         elif key == "yara":
             mine = parts if engines.RULES is not None else []
+        elif key == "sigma":
+            import sigma
+            mine = [x for x in parts if "virtual" in x or x["real_type"] == "script"] if sigma.RULES else []
+        elif key == "similar":
+            mine = [x for x in parts if x.get("tlsh")] if DB.get("similar") or DB.get("imphash") else []
         elif key == "clam":
             mine = [x for x in parts if x.get("clamav") is not None]
         elif key == "servers":
@@ -490,7 +501,7 @@ def analyze(data, name, depth=0):
             matches[-1]["behavior"] = fam.get("behavior", [])
             add(10 if r["real_type"] == "text" else 25 if r["real_type"] == "script" and pts < 100 else min(pts, 100), f"Matches known malware: {fam['name']}", "family")
     import engines
-    if engines.RULES:
+    if engines.RULES and len(data) >= 32:              # smaller than any rule could match
         try:
             r["rules"] = [{k: clean(v) if isinstance(v, str) else v for k, v in x.items()} for x in engines.RULES(data, name)]
         except Exception as e:
@@ -500,6 +511,15 @@ def analyze(data, name, depth=0):
             top = sorted((engines.points(x["score"]) for x in r["rules"]), reverse=True)
             pts = min(100, top[0] + sum(t // 3 for t in top[1:4]))
             add(pts // 5 if r["real_type"] == "text" else pts, "Matches expert rules: " + ", ".join(f"{x['rule']} (by {x['author']})" for x in r["rules"][:3]), "rules")
+    import similar
+    if depth < 2 and (pe or r.get("native") or r["real_type"] in ("script", "office", "ole", "pdf")) and (h := similar.code(data)):
+        r["tlsh"] = h
+        near = similar.nearest(h, DB.get("similar") or [])
+        same = (DB.get("imphash") or {}).get((pe or {}).get("imphash") or "-")
+        if near and near[0] <= 50:
+            add(60 if near[0] <= 30 else 35, f"Nearly the same file as recent malware: {clean(near[1]) or 'no name given'} (difference {near[0]}, 0 is identical)", "similar")
+        elif same:
+            add(25, f"Uses Windows calls in exactly the same order as recent malware: {clean(same)}", "similar")
     if depth == 0 and USE_CLAM and (c := engines.clam(data)) is not None:
         r["clamav"] = clean(c)
         if c:
@@ -659,6 +679,18 @@ def analyze(data, name, depth=0):
         for fm in x["family_matches"]:
             if not any(q["family"] == fm["family"] for q in matches):
                 matches.append({**fm, "proof": [f"found inside: {x.get('how', x['name'])}"] + fm["proof"]})
+    import sigma
+    if sigma.RULES and ("virtual" in r or r["real_type"] == "script"):
+        try:
+            r["sigma"] = [{k: clean(v) if isinstance(v, str) else v for k, v in h.items()} for h in sigma.find({**r, "source": look.get("source") or ""}, name)]
+        except Exception as e:                       # a rule must never cost the whole scan
+            r["sigma"] = []
+            missed.append(["long", name, 0])
+            r["notes"].append(f"Behavior rules could not finish: {clean(str(e))[:80]}")
+        if r["sigma"]:
+            worth = lambda h: {"critical": 50, "high": 35, "medium": 8}[h["level"]] if h["sure"] else {"critical": 40, "high": 20, "medium": 5}[h["level"]]
+            L = sorted(map(worth, r["sigma"]), reverse=True)
+            add(min(60, L[0] + sum(x // 3 for x in L[1:4])), "Behavior rules: " + "; ".join(h["title"] for h in r["sigma"][:3]), "sigma")
     for x in r["layers"] + r.get("contents", []):
         missed += x.get("missed", [])
         if x.get("vmkill") and not r.get("vmkill"):
@@ -720,6 +752,8 @@ def to_text(r, indent=0):
     for m in r["family_matches"]:
         L += ["", f"FAMILY: {m['family']} ({m['strength']} match)", f"  {m['about']}"] + [f"  - {p}" for p in m["proof"]]
     ran = [c for c in r["checks"] if c["state"] != "skipped"]
+    if indent == 0 and (S := [h for x in everything(r) for h in x.get("sigma", [])]):
+        L += ["", "Behavior rules that matched (Sigma):"] + [f"  {h['level']:<9}{h['title']}  [{h['author'][:50]}]" + (f"\n           saw: {defang(h['saw'])[:120]}" if h["saw"] != "script text" else "") for h in S[:15]]
     if r.get("engines"):
         used = [e for e in r["engines"] if e["state"] != "skipped"]
         word = {"bad": "FLAGGED", "warn": "SUSPECT", "info": "noted", "clear": "nothing", "cut": "cut short"}

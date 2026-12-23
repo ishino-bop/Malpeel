@@ -5,4 +5,5 @@ dnfile==0.18.0
 dncil==1.0.2
 olefile==0.47
 yara-x>=1.0
+py-tlsh>=4.7
 unicorn>=2.1.4

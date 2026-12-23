@@ -71,6 +71,11 @@
       <ul id="enginelist" class="rows"></ul>
       <p data-i18n="eng_note">These are malpeel's own engines, all run on your device. They are not the 70 or so company antivirus engines on VirusTotal. Use the lookup buttons below to see what those say, without uploading your file.</p>
     </section>
+    <section id="sigma" class="scan" hidden>
+      <h2 data-i18n="s_sigma">Behavior rules that matched</h2>
+      <p data-i18n="sg_lead">Open rules from the SigmaHQ project, which VirusTotal uses too. They name attack steps, not files.</p>
+      <ul id="sigmalist" class="rows"></ul>
+    </section>
     <section class="scan">
       <h2>Checks</h2>
       <p id="count"></p>
@@ -152,6 +157,7 @@
     <h2>See what others found</h2>
     <p>These are free and send only the file's fingerprint, not the file.</p>
     <p id="lookups"></p>
+      <p><span data-i18n="gap">Does VirusTotal flag it while malpeel says it is fine, or the other way round? Each report helps close a gap.</span> <a id="missedlink" class="button" target="_blank" rel="noopener noreferrer" data-i18n="gapgo">Tell us what we missed</a></p>
     <p>To watch an unknown file run safely, upload it to a free sandbox such as Triage, Hybrid Analysis or ANY.RUN. Free uploads are usually public, so never upload anything private.</p>
     <h2>Details</h2>
     <div id="details"></div>

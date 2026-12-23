@@ -46,6 +46,8 @@ Nothing you scan runs directly on your computer. Windows programs, web pages and
 | malpeel's own checks | Disguises, hidden programs, risky calls and text |
 | YARA-X (VirusTotal) | About 7,700 expert rules from Signature-Base, Sekoia.io, ReversingLabs, ESET and Zscaler |
 | Research labs | Fingerprints and attack servers from ESET, Cisco Talos, Volexity and Zscaler ThreatLabz |
+| Sigma rules (SigmaHQ) | About 2,100 open behavior rules, the same project VirusTotal runs. Matched against what a file did on the VM and the commands in scripts |
+| TLSH and imphash | Finds near-copies of recent malware. Needs the MalwareBazaar list (see Threat list) |
 | capa rules (Mandiant) | What the code can do, about 1,000 rules. Finds fewer than capa itself, but nothing extra in comparisons |
 | LOLDrivers | Drivers attackers abuse to switch off security software |
 | Ghidra's decompiler (NSA) | Rebuilds code so it can be checked line by line |
@@ -196,6 +198,7 @@ malpeel uses other people's work, and each part **keeps its own license**. malpe
 | | Pyodide | MPL-2.0 |
 | | 7-Zip (7z-wasm) | LGPL, with the unRAR restriction |
 | | dncil, capa rules, LOLDrivers | Apache-2.0 |
+| | Sigma rules (SigmaHQ) | Detection Rule License 1.1 |
 | | Signature-Base and Sekoia.io rules | Detection Rule License 1.1 |
 | | ESET and Volexity data | BSD-2-Clause |
 | | ReversingLabs and Zscaler data | MIT |
