@@ -58,6 +58,12 @@ def test_expert_rules_and_drivers(monkeypatch):
     old = m.DB
     try:
         engines.load(t)
+        for tiny in (b"<?php @eval($_POST[1]);?>", b"<?=`$_GET[1]`?>"):      # the smallest backdoors must reach the rules too
+            seen = []
+            real, engines.RULES = engines.RULES, lambda d, n: seen.append(d) or []
+            m.analyze(tiny, "a.php")
+            engines.RULES = real
+            assert tiny in seen
         shell = m.analyze(b"<?php @eval($_POST['cmd']); ?>", "a.php")
         assert shell["score"] >= 60 and shell["rules"][0]["author"]
         assert m.analyze(b"<?php echo 'hello'; ?>", "b.php")["score"] < 30

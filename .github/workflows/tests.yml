@@ -13,4 +13,6 @@ jobs:
         with: {python-version: "3.13"}
       - run: sudo apt-get update -q && sudo apt-get install -y -q 7zip gcc-mingw-w64-x86-64 gcc-mingw-w64-i686
       - run: pip install -r requirements.txt -r requirements-code.txt pytest distlib pyyaml
+      - name: Get the real threat lists, so the tests cover them too
+        run: mkdir -p threats && python tools/update_db.py threats/db.json && ls -la threats && test -s threats/rules.json && test -s threats/sigma.json
       - run: pytest -q

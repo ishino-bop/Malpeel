@@ -501,7 +501,7 @@ def analyze(data, name, depth=0):
             matches[-1]["behavior"] = fam.get("behavior", [])
             add(10 if r["real_type"] == "text" else 25 if r["real_type"] == "script" and pts < 100 else min(pts, 100), f"Matches known malware: {fam['name']}", "family")
     import engines
-    if engines.RULES and len(data) >= 32:              # smaller than any rule could match
+    if engines.RULES and len(data) >= 12:              # a working web backdoor fits in 30 bytes, so only skip what is truly too small
         try:
             r["rules"] = [{k: clean(v) if isinstance(v, str) else v for k, v in x.items()} for x in engines.RULES(data, name)]
         except Exception as e:
