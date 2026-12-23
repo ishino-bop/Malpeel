@@ -46,5 +46,6 @@ mkdir -p site/licenses; cp web/licenses/* site/licenses/
 if [ ! -f site/db.json ] && [ -f threats/db.json ]; then cp threats/*.json site/; fi
 [ -f site/db.json ] || python3 tools/update_db.py site/db.json || echo "No threat list yet"
 python3 tools/build_offline.py
+python3 tools/stamp.py
 touch site/.nojekyll
 echo "Built site/ ($(du -sh site | cut -f1)). Preview: python3 -m http.server -d site"

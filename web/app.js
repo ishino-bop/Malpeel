@@ -4,14 +4,17 @@ const LIMIT = 100 * 1024 * 1024;
 // The offline build doesn't use base (it has its files built in), so a fallback is fine.
 const base = (() => { try { return new URL("./", location.href).href; } catch { return (location.href || "").replace(/[^/]*$/, "") || "./"; } })();
 
+const build = (/[?&](v=[0-9a-f]+)/.exec(import.meta.url) || ["", ""])[1];      // see tools/stamp.py
+const dated = build ? "?" + build : "";
+
 // A blob worker inherits this page's security policy, so it cannot send the file anywhere either.
 const own = globalThis.MALPEEL_PACK ? await unpackOwn() : null;       // only the offline version has a pack
 const js = (t) => URL.createObjectURL(new Blob([t], { type: "text/javascript" }));
-const code = `self.MALPEEL_BASE = ${JSON.stringify(base)};
+const code = `self.MALPEEL_BASE = ${JSON.stringify(base)}; self.MALPEEL_BUILD = ${JSON.stringify(dated)};
 const held = [];
 const go = (url) => import(url).then(() => held.forEach((e) => self.onmessage(e)));
 self.onmessage = (e) => { if (e.data.own) { self.MALPEEL_FILES = e.data.own; self.onmessage = (x) => held.push(x); go(URL.createObjectURL(new Blob([e.data.own["worker.js"]], { type: "text/javascript" }))); } else held.push(e); };
-${own ? "" : `go(${JSON.stringify(base + "worker.js")});`}`;
+${own ? "" : `go(${JSON.stringify(base + "worker.js" + dated)});`}`;
 async function unpackOwn() {           // [name length, size, name, bytes] repeated, gzipped, as base64 text
   const raw = await (await new Response(new Blob([Uint8Array.from(atob($("pack").textContent.trim()), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("gzip")))).arrayBuffer();
   $("pack").remove();
@@ -131,7 +134,7 @@ const picker = $("langpick");
 for (const [code, name] of Object.entries(I18N.LANGS)) { const o = document.createElement("option"); o.textContent = name; o.value = code; picker.append(o); }
 picker.value = I18N.cur();
 function applyLang() {
-  for (const n of document.querySelectorAll("[data-i18n]")) n.textContent = T(n.dataset.i18n);
+  for (const n of document.querySelectorAll("[data-i18n]")) { const x = T(n.dataset.i18n); if (x !== n.dataset.i18n) n.textContent = x; }
   drawGuide();
   $("dark").textContent = document.documentElement.dataset.theme === "dark" ? T("light") : T("dark");
   if (!busy && ready) status(last ? T("done") : T("ready"));

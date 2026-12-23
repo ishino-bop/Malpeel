@@ -1,10 +1,10 @@
 // Runs the same Python scanner as the command line, inside this tab. Nothing is uploaded.
-const base = self.MALPEEL_BASE;
+const base = self.MALPEEL_BASE, dated = self.MALPEEL_BUILD || "";
 // The offline version has every file built in. It hands them over here instead of loading them from the site.
 const own = self.MALPEEL_FILES;
 const get = self.fetch.bind(self);         // malpeel's private key to its own files. The public door gets locked below
-const load = (p) => own ? Promise.resolve(new Response(own[p])) : get(base + p);
-const bring = (p) => import(own ? URL.createObjectURL(new Blob([new TextDecoder().decode(own[p]).replaceAll("import.meta.url", JSON.stringify("https://offline.invalid/" + p))], { type: "text/javascript" })) : base + p);
+const load = (p) => own ? Promise.resolve(new Response(own[p])) : get(base + p + dated);
+const bring = (p) => import(own ? URL.createObjectURL(new Blob([new TextDecoder().decode(own[p]).replaceAll("import.meta.url", JSON.stringify("https://offline.invalid/" + p))], { type: "text/javascript" })) : base + p + dated);
 const bytes = async (p) => new Uint8Array(await (await load(p)).arrayBuffer());
 const say = (step) => postMessage({ step });
 let py;
