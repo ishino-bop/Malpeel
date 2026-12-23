@@ -138,9 +138,9 @@ ul.rows code { min-width: 0; }
 .beta { font-size: .7rem; border: 1px solid currentColor; border-radius: .3rem; padding: .05rem .35rem; vertical-align: middle; font-weight: 600; }
 .betanote { font-size: .9rem; opacity: .85; }
 
-#guide li { margin: .6rem 0; }
-#guide summary { font-size: 1.15rem; font-weight: 600; padding: .5rem 0; }
-#guide details { border-top: 1px solid var(--low); }
+.guide li { margin: .6rem 0; }
+.guide summary { font-size: 1.15rem; font-weight: 600; padding: .5rem 0; }
+.guide details { border-top: 1px solid var(--low); }
 main[hidden], header [hidden] { display: none; }
 .killed { border: 2px solid var(--red); padding: .8rem 1rem; margin: .8rem 0; }
 .killed p { margin: .3rem 0 0; }
@@ -149,3 +149,27 @@ main[hidden], header [hidden] { display: none; }
 #enginescore.bad { color: var(--red); }
 #enginescore.clear { color: #2e7d32; }
 :root[data-theme="dark"] #enginescore.clear { color: #7bc47f; }
+
+.guide h3 { margin: 1rem 0 .2rem; }
+.guide details > p { margin: .2rem 0; max-width: 65ch; }
+.guide .first { border-left: .5rem solid var(--amber); padding-left: 1rem; margin: 1.25rem 0; }
+.glance, #labexam { display: grid; grid-template-columns: minmax(7.5rem, 13rem) 1fr; margin: .8rem 0; }
+.glance dt, .glance dd, #labexam dt, #labexam dd { margin: 0; padding: .45rem .75rem .45rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; min-width: 0; }
+.glance dt, #labexam dt { font-weight: 700; }
+.none { color: var(--soft); }
+#labblocks section { border-top: 2px solid var(--line); padding: .75rem 0; }
+#labblocks h3 { margin: 0; }
+#labblocks section.empty { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem 1rem; }
+#labblocks ul { list-style: none; margin: .25rem 0 0; padding: 0; }
+#labblocks li { padding: .45rem 0; overflow-wrap: anywhere; }
+#labblocks li b { display: block; font-weight: 600; }
+#labblocks li.bad { border-left: .3rem solid var(--red); padding-left: .7rem; }
+#labblocks li.warn { border-left: .3rem solid var(--amber); padding-left: .7rem; }
+#labblocks code { display: block; }
+#labblocks details { border: 0; margin: 0; }
+.glance ul { list-style: none; margin: 0; padding: 0; }
+@media (max-width: 640px) {
+  .glance { display: block; }
+  .glance dt { padding-bottom: 0; }
+  .glance dd { border-top: 0; padding-top: .1rem; }
+}

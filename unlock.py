@@ -1033,7 +1033,7 @@ class Windows:
         import deep
         got = deep.API.get(n)
         if got and got[0] not in ("Files", "Encryption") and n not in ("IsDebuggerPresent",):
-            bits = [t for i in range(5) if (t := m.text(a(i), wide, 200)) and len(t) > 2 and t.isprintable()] if a(0) is not None else []
+            bits = [t for i in range(5) if (t := m.text(a(i), wide, 200)) and len(t) > 2 and t.isprintable()] if a(0) is not None and re.search(r"Service|Reg|Url|Http|Internet|Ftp|Find|Directory|Logon|Cred|Dns|WNet|NetUser|Shell|Lookup", n) else []      # only calls that really take names, so leftovers are never shown as facts
             m.log("calls", f"{got[1]}: {n}" + (f" ({'; '.join(bits[:3])})" if bits else ""))
         if n in Windows.TRUE:
             return 1
@@ -1343,6 +1343,8 @@ class Windows:
     def x_WinExec(m, a, T, w): m.log("command", m.text(a(0))); return 33
     x_system = x_WinExec
     def x_ShellExecute(m, a, T, w): m.log("command", " ".join(x for x in (T(2), T(3)) if x)); return 33
+    def x_CreateMutex(m, a, T, w): m.log("marks", T(2)) if a(2) and T(2) else None; m.handles += 4; return m.handles
+    def x_CreateMutexEx(m, a, T, w): m.log("marks", T(1)) if a(1) and T(1) else None; m.handles += 4; return m.handles
     def x_DeleteFile(m, a, T, w): m.log("deletes", T(0)); return 1          # kept in the sealed folder, so it still gets scanned
     def sends(m, b, how):
         if b: m.log("sends", f"{len(b):,} bytes {how}: " + "".join(chr(c) if 32 <= c < 127 else "." for c in b[:160])); m.keep("Data it tried to send", b) if len(b) > 256 else None

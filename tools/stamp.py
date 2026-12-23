@@ -10,7 +10,7 @@ for p in sorted([*ROOT.glob("*.py"), *(ROOT / "rules").iterdir(), *(ROOT / "tool
 v = h.hexdigest()[:12]
 page = ROOT / "site" / "index.html"
 s = page.read_text(encoding="utf-8")
-for a in ('href="style.css"', 'src="i18n.js"', 'src="app.js"'):
+for a in ('href="style.css"', 'src="malware.js"', 'src="i18n.js"', 'src="app.js"'):
     assert s.count(a) == 1, a
     s = s.replace(a, f'{a[:-1]}?v={v}"')
 page.write_text(s, encoding="utf-8")

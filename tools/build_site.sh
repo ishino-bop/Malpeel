@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 (cd web && npm ci --ignore-scripts --silent --no-audit --no-fund)
 mkdir -p site/vendor/ghidra site/vendor/pyodide site/vendor/capstone build/pip
-cp web/index.html web/style.css web/app.js web/worker.js web/i18n.js site/
+cp web/index.html web/style.css web/app.js web/worker.js web/i18n.js web/malware.js site/
 n=web/node_modules
 for f in pyodide.mjs pyodide.asm.mjs pyodide.asm.wasm python_stdlib.zip pyodide-lock.json; do cp "$n/pyodide/$f" site/vendor/pyodide/; done
 cp "$n/capstone-wasm/dist/index.mjs" "$n/capstone-wasm/dist/capstone.wasm" site/vendor/capstone/
@@ -34,7 +34,7 @@ python3 -m pip install -q --upgrade --no-deps --no-compile --target build/pip --
 python3 - <<'PY'
 import zipfile
 from pathlib import Path
-files = {p: p.name for p in map(Path, ("malpeel.py", "readcode.py", "insight.py", "formats.py", "checkup.py", "engines.py", "abilities.py", "deep.py", "links.py", "virtual.py", "unlock.py", "sigma.py", "similar.py"))}
+files = {p: p.name for p in map(Path, ("malpeel.py", "readcode.py", "insight.py", "formats.py", "checkup.py", "engines.py", "abilities.py", "deep.py", "links.py", "virtual.py", "unlock.py", "sigma.py", "similar.py", "lab.py"))}
 files |= {p: str(p) for p in Path("rules").iterdir() if p.is_file()}
 pip = Path("build/pip")
 files |= {p: str(p.relative_to(pip)) for p in [pip / "pefile.py", *pip.glob("ordlookup/*.py"), *pip.glob("olefile/*.py"), *pip.glob("dnfile/**/*.py"), *pip.glob("dncil/**/*.py")]}

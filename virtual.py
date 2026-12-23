@@ -10,6 +10,14 @@ OWN = {d for v in links.BRANDS.values() for d in v.split()} | set("""w3.org mozi
     openxmlformats.org purl.org xmlsoap.org ietf.org iana.org unicode.org json-schema.org schema.org electronjs.org qt.io sqlite.org zlib.net libpng.org freetype.org""".split())
 
 
+HOME = [ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "fc00::/7", "fe80::/10")]
+
+
+def at_home(n):
+    """Really a home or office address. Python's is_private also covers ranges that belong to no home."""
+    return any(n.version == h.version and n in h for h in HOME)
+
+
 def rate(address, bad_hosts=None):
     """(level, reason) for one address: bad, warn, known or unknown."""
     a = address.replace("[.]", ".").replace("hxxp", "http").strip()
@@ -21,8 +29,10 @@ def rate(address, bad_hosts=None):
         n = ipaddress.ip_address(ip)
         if n.is_loopback or n.is_unspecified:
             return "known", "This computer itself"
-        if n.is_private or n.is_link_local or n.is_multicast:
+        if at_home(n):
             return "known", "Inside a home or office network"
+        if n.is_multicast or not n.is_global:
+            return "unknown", "A reserved address that isn't used on the internet"
     except ValueError:
         n = None
     if host.endswith((".invalid", ".test", ".localhost")):
@@ -56,7 +66,7 @@ def page_info(t, name=""):
     return scripts, {"ids": ids, "name": name}
 
 
-LABEL = {"connect": "Contacts a server", "goes": "Sends you to another page", "clipboard": "Puts text on your clipboard", "command": "Starts a program or command", "node-command": "Starts a program or command", "file": "Saves a file (kept in the sealed folder)",
+LABEL = {"marks": "Marks the computer so only one copy runs", "connect": "Contacts a server", "goes": "Sends you to another page", "clipboard": "Puts text on your clipboard", "command": "Starts a program or command", "node-command": "Starts a program or command", "file": "Saves a file (kept in the sealed folder)",
          "download": "Downloads a file by itself", "builds": "Builds a file inside the page", "registry": "Changes the Windows registry", "startup": "Sets itself up to start again", "deletes": "Deletes a file", "reads": "Reads", "asks": "Asks for permission", "wallet": "Contacts your crypto wallet",
          "calls": "System call", "sends": "Tried to send data out", "hidden": "Looks up a system call only while running", "checks": "Checks", "waits": "Waits before acting", "listens": "Waits for others to connect in", "patches": "Changes Windows in memory", "popup": "Shows a message", "uses": "Uses", "worker": "Starts a background script", "note": "Note", "error": "Note"}
 

@@ -14,7 +14,7 @@ for p in sorted(x for x in S.rglob("*") if x.is_file()):
 pack = base64.b64encode(gzip.compress(bytes(raw), 9, mtime=0)).decode()
 font = base64.b64encode((S / "vendor/familjen.woff2").read_bytes()).decode()
 css = (S / "style.css").read_text().replace("url(vendor/familjen.woff2)", f"url(data:font/woff2;base64,{font})")
-i18njs = (S / "i18n.js").read_text()
+i18njs = (S / "malware.js").read_text() + (S / "i18n.js").read_text()
 js = f'globalThis.MALPEEL_PACK = "{datetime.date.today():%B %d, %Y}";\n' + (S / "app.js").read_text()
 h = lambda t: "'sha256-" + base64.b64encode(hashlib.sha256(t.encode()).digest()).decode() + "'"
 html = (S / "index.html").read_text()
@@ -22,6 +22,6 @@ csp = f"default-src 'none'; script-src {h(i18njs)} {h(js)} blob: 'wasm-unsafe-ev
 html = re.sub(r'(http-equiv="Content-Security-Policy" content=")[^"]*', lambda m: m.group(1) + csp, html)
 html = html.replace("The page may only talk to its own site.", "This copy can't use the network at all.").replace('<link rel="stylesheet" href="style.css">', f"<style>{css}</style>")
 html = re.sub(r'<div id="offline">.*?</div>', "", html, flags=re.S)
-html = html.replace('<script src="i18n.js"></script>\n<script src="app.js" type="module"></script>', f'<script type="text/plain" id="pack">{pack}</script>\n<script>{i18njs}</script>\n<script type="module">{js}</script>')
+html = html.replace('<script src="malware.js"></script>\n<script src="i18n.js"></script>\n<script src="app.js" type="module"></script>', f'<script type="text/plain" id="pack">{pack}</script>\n<script>{i18njs}</script>\n<script type="module">{js}</script>')
 (S / "malpeel-offline.html").write_text(html)
 print(f"Built site/malpeel-offline.html ({len(html) / 1e6:.1f} MB)")

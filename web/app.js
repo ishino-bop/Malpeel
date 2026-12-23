@@ -136,7 +136,7 @@ for (const [code, name] of Object.entries(I18N.LANGS)) { const o = document.crea
 picker.value = I18N.cur();
 function applyLang() {
   for (const n of document.querySelectorAll("[data-i18n]")) { const x = T(n.dataset.i18n); if (x !== n.dataset.i18n) n.textContent = x; }
-  drawGuide();
+  drawGuide(); drawMalware();
   $("dark").textContent = document.documentElement.dataset.theme === "dark" ? T("light") : T("dark");
   if (!busy && ready) status(last ? T("done") : T("ready"));
   if (!$("drop").classList.contains("small")) $("droptext").textContent = T("drop");
@@ -151,7 +151,23 @@ function drawGuide() {
   const G = I18N.guide(), mk = (t, x) => { const e = document.createElement(t); if (x) e.textContent = x; return e; };
   $("guidebody").replaceChildren(mk("h1", G.title), mk("p", G.lead), ...G.parts.map(([h, list, open]) => { const d = mk("details"), u = mk("ul"); d.open = !!open; u.append(...list.map((x) => { const li = mk("li"), k = x.indexOf(". "); li.append(mk("b", x.slice(0, k + 1)), " " + x.slice(k + 2)); return li; })); d.append(mk("summary", h), u); return d; }), mk("p", G.checked));
 }
-function route() { const g = location.hash === "#protect"; $("guide").hidden = !g; $("home").hidden = g; document.querySelector("header > h1").hidden = g; for (const p of document.querySelectorAll("header > p")) p.hidden = g; $("toguide").hidden = g; if (g) scrollTo({ top: 0 }); }
+function drawMalware() {
+  const M = MALWARE[I18N.cur()] || MALWARE.en, mk = (t, x) => { const e = document.createElement(t); if (x) e.textContent = x; return e; };
+  const list = (tag, L) => { const u = mk(tag); u.append(...L.map((x) => mk("li", x))); return u; };
+  const box = ([h, L], tag) => { const d = mk("div"); d.className = "first"; d.append(mk("h2", h), list(tag, L)); return d; };
+  $("malwarebody").replaceChildren(mk("h1", M.title), mk("p", M.lead), box(M.never, "ul"), box(M.first, "ol"), ...M.list.map(([id, name, is, signs, steps, others, enough]) => {
+    const d = mk("details"); d.id = "malware-" + id;
+    d.append(mk("summary", name), mk("p", is), mk("h3", M.h.signs), mk("p", signs), mk("h3", M.h.steps), list("ol", steps), mk("h3", M.h.others), mk("p", others), mk("h3", M.h.enough), mk("p", enough));
+    return d;
+  }), mk("p", M.checked));
+}
+const kindName = (k) => ((MALWARE[I18N.cur()] || MALWARE.en).list.find((x) => x[0] === k) || [k, k])[1];
+function route() {
+  const h = location.hash, m = /^#malware(-[a-z]+)?$/.test(h), g = h === "#protect", away = m || g;
+  $("guide").hidden = !g; $("malware").hidden = !m; $("home").hidden = away; document.querySelector("header > h1").hidden = away; for (const p of document.querySelectorAll("header > p")) p.hidden = away; $("toguide").hidden = away;
+  const one = m && h.length > 9 && $(h.slice(1));
+  if (one) { one.open = true; one.scrollIntoView(); } else if (away) scrollTo({ top: 0 });
+}
 addEventListener("hashchange", route); route();
 picker.onchange = () => { I18N.setLang(picker.value); try { localStorage.setItem("malpeel-lang", picker.value); } catch {} applyLang(); };
 applyLang();
@@ -324,6 +340,42 @@ function drawEngines(r, deep) {
   $("enginelist").replaceChildren(...L.map((e) => { const li = el("li"); li.append(el("span", T("eng_" + e.state), "s " + ({ info: "skipped", cut: "warn" }[e.state] || e.state)), el("b", e.engine), el("span", e.detail || e.about, "d")); return li; }));
 }
 
+// ---------- the lab report: every block is always shown ----------
+function drawLab(r) {
+  const L = r.lab; $("lab").hidden = !L; if (!L) return;
+  const e = L.exam, none = () => el("span", T("none"), "none");
+  $("labexam").replaceChildren(...[["ex_ran", e.ran ? T("yes") : T("ex_read")], ["ex_calls", e.calls ? e.calls.toLocaleString() : null], ["ex_parts", e.parts.toLocaleString()], ["ex_engines", `${e.engines[0]} / ${e.engines[1]}`], ["ex_killed", e.killed ? T("yes") + ". " + e.killed : T("no")], ["ex_missed", String(e.missed)]].flatMap(([k, v]) => { const d = el("dd"); d.append(v == null ? none() : v); return [el("dt", T(k)), d]; }));
+  $("labblocks").replaceChildren(...L.blocks.map((b, i) => {
+    const s = el("section"), h = el("h3", `${i + 1}. ${T("lab_" + b.id)}`);
+    s.append(h);
+    if (!b.rows.length) { s.className = "empty"; s.append(none()); return s; }
+    const rows = b.rows.map((x) => {
+      const li = el("li", null, x.level === "bad" || x.level === "warn" ? x.level : "");
+      if (b.id === "kind") { const k = L.kinds.find((k) => k.why === x.detail) || {}, a = el("a", kindName(k.kind)); a.href = "#malware-" + k.kind; const w = el("b"); w.append(a); li.append(w); }
+      else if (b.id === "attack") { const a = el("a", x.what), w = el("b"); a.href = "https://attack.mitre.org/techniques/" + x.what.split(" ")[0].replace(".", "/") + "/"; a.target = "_blank"; a.rel = "noopener noreferrer"; w.append(a); li.append(w); }
+      else li.append(el("b", x.what));
+      if (x.detail) li.append(x.detail === T("none") || x.detail === "Not Identified" ? none() : el("code", x.detail));
+      if (x.how !== "file" || x.src) li.append(el("small", T("how_" + x.how) + (x.src ? `, ${T("inside")} ${x.src}` : "")));
+      return li;
+    });
+    const some = b.id === "id" ? 40 : 6, u = el("ul"); u.append(...rows.slice(0, some)); s.append(u);
+    if (rows.length > some) { const d = el("details"), v = el("ul"); v.append(...rows.slice(some)); d.append(el("summary", T("more").replace("{n}", rows.length - some + b.more)), v); s.append(d); }
+    return s;
+  }));
+  $("labusual").textContent = e.usual ? T("lab_usual").replace("{n}", e.usual) : "";
+}
+function glance(r) {                 // the short answers, under the plain-English summary
+  const d = el("dl", null, "glance");
+  for (const [q, { list, more }] of r.lab.glance) {
+    const v = el("dd");
+    if (!list.length) v.append(el("span", T("none"), "none"));
+    else if (q === "kind") list.forEach((k, i) => { const a = el("a", kindName(k)); a.href = "#malware-" + k; v.append(...(i ? [", "] : []), a); });
+    else { const u = el("ul"); u.append(...list.map((x) => el("li", x)), ...(more ? [el("li", T("plus").replace("{n}", more), "none")] : [])); v.append(u); }
+    d.append(el("dt", T("g_" + q)), v);
+  }
+  return d;
+}
+
 function inner(r) { return [r, ...(r.layers || []), ...(r.contents || [])].flatMap((x, i) => i ? inner(x) : [x]); }
 
 function rows(id, list, make) {
@@ -359,7 +411,7 @@ const SIGN = { bad: "Bad sign", warn: "Look", info: "For info" };
 function showCheckup(r, files) {
   $("tldr").hidden = true;
   last = { r: { sha256: "malpeel-checkup" }, files };
-  mode(true);
+  mode(true); $("stepsbox").hidden = false;
   const [cls, title, advice] = CHECKED[r.verdict], v = $("verdict");
   v.className = cls;
   v.replaceChildren(el("b", title), el("p", advice), el("p", `${r.info.system || r.os}, checked ${(r.info.when || "").replace("T", " at ")}.`));
@@ -387,7 +439,7 @@ function show(r, files, can, auto) {
   v.className = cls;
   v.replaceChildren(el("b", title), el("p", advice), el("p", `This is ${r.label}, ${r.size.toLocaleString()} bytes.`));
   for (const m of r.family_matches) v.append(el("p", `${m.family}, ${m.strength} match. ${m.about}`));
-  drawEngines(r);
+  drawEngines(r); drawLab(r);
   const seen = new Set(), sig = inner(r).flatMap((x) => x.sigma || []).filter((h) => !seen.has(h.id) && seen.add(h.id));
   rows("sigma", sig, (h) => { const li = el("li"); li.append(el("span", T("lv_" + h.level), "s " + (h.level === "medium" ? "warn" : "bad")), el("b", h.title)); if (h.saw && h.saw !== "script text") li.append(el("code", h.saw.replace(/http/gi, "hxxp"), "d")); li.append(el("small", T(h.sure ? "sg_sure" : "sg_text") + " " + T("sg_by") + " " + h.author, "d")); return li; });
   $("missedlink").href = "https://github.com/Ishino-bop/Malpeel/issues/new?" + new URLSearchParams({ template: "wrong-result.yml", title: `Wrong result: ${r.sha256.slice(0, 16)}`, sha: r.sha256, verdict: `${r.verdict}, score ${r.score}/100, ${r.label}`, expected: `VirusTotal page: https://www.virustotal.com/gui/file/${r.sha256}\nEngines that flag it there: ` });
@@ -398,7 +450,7 @@ function show(r, files, can, auto) {
     li.append(el("span", LABEL[c.state], "s " + c.state), el("b", c.check), el("span", c.detail, "d"));
     return li;
   }));
-  steps(r.advice);
+  steps(r.advice); $("stepsbox").hidden = !!r.tldr;
   const places = [...new Set(r.forecast.map((f) => f.where))];
   rows("goes", places, (p) => {
     const d = el("div"), u = el("ul");
@@ -422,6 +474,12 @@ function show(r, files, can, auto) {
     }
     if (t.killed) { const k = el("div", null, "killed"); k.append(el("b", T("vm_killed")), el("p", T("k_" + t.killed) + " " + T("vm_done"))); kids.splice(1, 0, k); }
     if (t.missed && t.missed.length) { kids.push(el("p", null)); kids.at(-1).append(el("b", T("notChecked"))); const u = el("ul", null, "rows"); u.append(...t.missed.map((m) => el("li", I18N.missed(m)))); kids.push(u); }
+    if (r.lab) {
+      if (!t.safe) kids.push(el("h3", T("g_head")), glance(r));
+      const p = el("p", null, "actions"), b = el("button", T("g_full")); b.type = "button"; b.onclick = () => $("lab").scrollIntoView(); p.append(b);
+      if (!t.safe) { const a = el("a", T("g_types"), "button"); a.href = "#malware" + (r.lab.kinds[0] ? "-" + r.lab.kinds[0].kind : r.score >= 30 ? "-unknown" : ""); p.append(" ", a); }
+      kids.push(p);
+    }
     const steps = el("div", null, "advice");
     for (const blk of I18N.adviceBlocks(t.adv_key)) { const d = el("div"); d.append(el("h3", blk.head)); const ol = el("ol"); ol.append(...blk.steps.map((s) => el("li", s))); d.append(ol); steps.append(d); }
     kids.push(el("p", null)); kids.at(-1).append(el("b", T("whatDo"))); kids.push(steps);

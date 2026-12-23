@@ -10,6 +10,8 @@
 - **No false "clean".** If part of a file can't be opened (a password, too many files, damage, or a VM that was stalled), the result is "Not fully checked", never "Looks clean".
 - **Sees work hidden in error handlers.** Some malware breaks on purpose and does its real work in its own error handler, or asks the core of Windows directly to get around security tools. The VM now follows both.
 - **Engine panel, like VirusTotal.** One line per engine and a count of how many flagged the file. All of them run on your device. They are malpeel's own open engines, not the company antivirus engines on VirusTotal.
+- **Lab report.** Twenty questions a malware lab answers, always in the same order: type, how it starts, how it hides, what it takes, outside servers, ports, risk to other devices, damage and more. Each finding says how it is known (seen on the VM, in its code, written in the file, on a threat list). With no evidence it says "Not Identified". malpeel does not fill gaps with guesses.
+- **Types of malware.** A page with 17 types: what each one does, the signs, what to do if it ran, whether other devices are at risk, and whether cleaning is enough. Results link straight to the matching type.
 - **Search box.** Look up a link, website, IP address or file fingerprint without uploading anything.
 - **Protect your computer and phone.** A plain-English guide on the site for Windows, Mac, Linux, Android and iPhone, with rules of the internet. In English, Spanish and French.
 - **Guarded from the outside too.** Every part of the build is pinned to an exact fingerprint, and the live site is compared with its source every six hours. See [SECURITY.md](SECURITY.md).

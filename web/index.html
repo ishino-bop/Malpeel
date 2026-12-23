@@ -14,9 +14,9 @@
 <header>
   <div class="top"><p class="name">malpeel <span class="beta" data-i18n="beta">Beta</span></p><span class="top-controls"><select id="langpick" aria-label="Language"></select><button id="dark" type="button" aria-pressed="false">Dark mode</button></span></div>
   <h1  data-i18n="hero">Drop a file you don't trust.</h1>
-  <p class="lead">It gets taken apart in this tab and never uploaded. Nothing runs on your computer. Scripts and packed programs only run on a VM with no disk and no internet, which is destroyed after every scan.</p>
+  <p class="lead" data-i18n="lead">The file is taken apart in this tab and never uploaded. It never gets to run on your real system. Scripts and Windows programs run only on a VM, a pretend computer inside this tab with no disk and no internet. It borrows some of your processor and memory for up to about a minute per program, and it is destroyed after every scan.</p>
   <p class="betanote" data-i18n="betanote">malpeel is in beta. It is still being tested and can be wrong. Don't rely on it alone.</p>
-  <p id="toguide"><a class="button" href="#protect" data-i18n="toguide">Protect your computer and phone</a></p>
+  <p id="toguide"><a class="button" href="#protect" data-i18n="toguide">Protect your computer and phone</a> <a class="button" href="#malware" data-i18n="tomalware">Types of malware and what to do</a></p>
 </header>
 <main id="home">
   <section id="tldr" class="scan tldr" hidden>
@@ -63,8 +63,15 @@
       <canvas id="strip" width="1200" height="72" aria-label="Map of the file, showing which parts look encrypted" role="img"></canvas>
       <figcaption>The file from start to end. <i class="k low"></i>plain <i class="k mid"></i>code and text <i class="k high"></i>encrypted or compressed</figcaption>
     </figure>
-    <h2>What to do</h2>
-    <div id="steps"></div>
+    <div id="stepsbox"><h2>What to do</h2>
+    <div id="steps"></div></div>
+    <section id="lab" class="scan" hidden>
+      <h2 data-i18n="s_lab">Lab report</h2>
+      <p data-i18n="lab_lead">For advanced readers. It answers the questions a malware lab asks. Each finding says how it is known. "Not Identified" means malpeel found no evidence. It does not mean the file can't do it.</p>
+      <dl id="labexam"></dl>
+      <div id="labblocks"></div>
+      <p id="labusual"></p>
+    </section>
     <section id="engines" class="scan">
       <h2 data-i18n="s_engines">Engines</h2>
       <p class="enginehead"><b id="enginescore"></b> <span id="enginecount"></span></p>
@@ -201,7 +208,7 @@
     <p id="rules"></p>
     <p><a data-file="licenses/THIRD-PARTY.txt" href="licenses/THIRD-PARTY.txt" target="_blank">Credits and licenses</a></p>
     <h2>Attacks from inside and outside</h2>
-    <p><b>Inside: the file you drop here attacks the scanner.</b> It is only ever read, or run on a sealed VM with no disk and no internet. A guard checks malpeel's own code after every scan. If a file hammers, overloads, freezes or tries to escape the VM, the VM is killed and destroyed, you are told, and a clean scanner finishes the rest. The VM is also destroyed after every normal scan.</p>
+    <p><b>Inside: the file you drop here attacks the scanner.</b> It is only ever read, or run on a sealed VM with no disk and no internet. The VM is a pretend computer made of software. It uses a little of your processor and at most about 400 MB of memory, and it is built so the file can't reach your real system or your files. A guard checks malpeel's own code after every scan. If a file hammers, overloads, freezes or tries to escape the VM, the VM is killed and destroyed, you are told, and a clean scanner finishes the rest. The VM is also destroyed after every normal scan.</p>
     <p><b>Outside: someone changes malpeel itself, or makes a fake copy.</b> Every part is pinned to an exact fingerprint, the site is compared with its public source code every six hours, and malpeel refuses to run inside another website.</p>
     <h2>Is this the real malpeel?</h2>
     <p>The only official address is <b>ishino-bop.github.io/Malpeel</b>. malpeel is open source, so anyone can copy it. The real one never asks for a payment, a sign-in, a command to run, or an upload.</p>
@@ -210,11 +217,17 @@
     <p>Don't open a suspicious file to test it. If your antivirus blocks it here, leave it blocked.</p>
   </section>
 </main>
-<main id="guide" hidden>
+<main id="malware" class="guide" hidden>
+  <p><a class="button" href="#" data-i18n="back">Back to the scanner</a></p>
+  <div id="malwarebody"></div>
+  <p><a class="button" href="#" data-i18n="back">Back to the scanner</a></p>
+</main>
+<main id="guide" class="guide" hidden>
   <p><a class="button" href="#" data-i18n="back">Back to the scanner</a></p>
   <div id="guidebody"></div>
   <p><a class="button" href="#" data-i18n="back">Back to the scanner</a></p>
 </main>
+<script src="malware.js"></script>
 <script src="i18n.js"></script>
 <script src="app.js" type="module"></script>
 </body>

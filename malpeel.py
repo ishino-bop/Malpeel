@@ -478,6 +478,8 @@ def analyze(data, name, depth=0):
                 # A plain text file can't do anything, so it only gets a hint of the score.
                 add(w // 5 if r["real_type"] == "text" else w, f"Text suggests: {label}", "text")
         r["iocs"] = {k: [defang(x) for x in v] for k, v in find_iocs(strings, versions).items()}
+        import lab
+        r["hints"] = lab.hints(strings, clean)
 
     for fam in load_families():
         proof, pts = [], 0
@@ -746,6 +748,9 @@ def to_text(r, indent=0):
         L += [""]
         for head, steps in t["remove"].items():
             L += [f"{head}:"] + [f"  {i}. {s}" for i, s in enumerate(steps, 1)]
+        if r.get("lab"):
+            import lab
+            L += ["", "-" * 60] + lab.to_text(r["lab"])
         L += ["", "-" * 60, "FULL DETAIL (for technical readers)", ""]
     L += [f"{r['verdict']}  (score {r['score']}/100)", f"File:      {r['name']}",
           f"Real type: {r['label']}   Size: {r['size']:,} bytes", f"SHA-256:   {r['sha256']}"]
@@ -963,6 +968,8 @@ def main(argv=None):
         if a.code and (src := [(x.get("how", x["name"]), x["source"]) for x in everything(r) if x.get("source")]):
             Path(f"{stem}.code.txt").write_text("\n\n".join(f"==== {n} (text only, do not run) ====\n{t}" for n, t in src))
             r["code"] = r.get("code", []) + [f"Script text: {stem}.code.txt"]
+        import lab
+        lab.attach(r)
         Path(f"{stem}.json").write_text(json.dumps(r, indent=1))
         text = to_text(r)
         Path(f"{stem}.txt").write_text(text + "\n")

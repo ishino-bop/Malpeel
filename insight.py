@@ -422,7 +422,9 @@ def report(r):
     L += ["**What to do:**", ""]
     for head, steps in t["remove"].items():
         L += [f"*{head}*", ""] + [f"{i}. {md(s)}" for i, s in enumerate(steps, 1)] + [""]
-    L += ["---", "", "## For technical readers", "", "## Summary", ""]
+    import lab
+    rep = r.get("lab") or lab.attach(r)
+    L += ["---", "", "# For technical readers", ""] + (lab.to_md(rep, md, code) if rep else []) + ["", "# Evidence", "", "## Summary", ""]
     if r["family_matches"]:
         L += [f"Matches **{md(m['family'])}** ({m['strength']}). {md(m['about'])}" for m in r["family_matches"]]
     elif flagged:
