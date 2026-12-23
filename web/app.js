@@ -155,8 +155,9 @@ function drawMalware() {
   const M = MALWARE[I18N.cur()] || MALWARE.en, mk = (t, x) => { const e = document.createElement(t); if (x) e.textContent = x; return e; };
   const list = (tag, L) => { const u = mk(tag); u.append(...L.map((x) => mk("li", x))); return u; };
   const box = ([h, L], tag) => { const d = mk("div"); d.className = "first"; d.append(mk("h2", h), list(tag, L)); return d; };
+  const was = new Set([...document.querySelectorAll("#malwarebody details[open]")].map((d) => d.id));      // a language change keeps them open
   $("malwarebody").replaceChildren(mk("h1", M.title), mk("p", M.lead), box(M.never, "ul"), box(M.first, "ol"), ...M.list.map(([id, name, is, signs, steps, others, enough]) => {
-    const d = mk("details"); d.id = "malware-" + id;
+    const d = mk("details"); d.id = "malware-" + id; d.open = was.has(d.id);
     d.append(mk("summary", name), mk("p", is), mk("h3", M.h.signs), mk("p", signs), mk("h3", M.h.steps), list("ol", steps), mk("h3", M.h.others), mk("p", others), mk("h3", M.h.enough), mk("p", enough));
     return d;
   }), mk("p", M.checked));
@@ -168,9 +169,9 @@ function route() {
   const one = m && h.length > 9 && $(h.slice(1));
   if (one) { one.open = true; one.scrollIntoView(); } else if (away) scrollTo({ top: 0 });
 }
-addEventListener("hashchange", route); route();
+addEventListener("hashchange", route);
 picker.onchange = () => { I18N.setLang(picker.value); try { localStorage.setItem("malpeel-lang", picker.value); } catch {} applyLang(); };
-applyLang();
+applyLang(); route();        // the pages must exist before a link can open one of them
 
 
 // ---------- deep scan ----------

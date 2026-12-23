@@ -240,7 +240,7 @@ def build(r):
             usual += 1; continue
         how, src = "seen" if ran else "text", c["basis"].partition(", inside ")[2]
         if c["level"] == "bad" and "list" in c["note"].lower(): how = "seen" if ran else "list"
-        if c["note"] not in ("This computer itself", "The page itself", "Made inside the page itself"):
+        if not lan and c["note"] not in ("This computer itself", "The page itself", "Made inside the page itself"):
             add("servers", c["address"], c["note"], how, c["level"], src)
         if port:
             add("ports", f"Port {port}" + (f" ({SHARE_PORTS[port]})" if port in SHARE_PORTS else ""), c["address"], "seen" if ran else "text", "warn" if c["level"] in ("bad", "warn") or port in SHARE_PORTS else "info", src)

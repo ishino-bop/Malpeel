@@ -91,3 +91,9 @@ def test_the_page_names_every_block():
 def test_the_page_never_tells_anyone_to_paste_a_command():
     t = (HERE.parent / "web/malware.js").read_text()
     assert not re.search(r"(?i)powershell|sudo |cmd /|curl ", t)
+
+
+def test_a_device_at_home_is_not_an_outside_server():
+    r = {**malpeel.analyze(b"@echo off\n", "a.bat"), "connections": [{"way": "Out", "address": "hxxp://192[.]168[.]1[.]20:445/x", "level": "known", "note": "Inside a home or office network", "basis": "Seen while it ran in the VM"}]}
+    lab.attach(r)
+    assert not rows(r, "servers") and rows(r, "spread")[0]["how"] == "seen" and "445" in rows(r, "ports")[0]["what"]

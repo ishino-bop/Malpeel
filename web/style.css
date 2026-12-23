@@ -173,3 +173,4 @@ main[hidden], header [hidden] { display: none; }
   .glance dt { padding-bottom: 0; }
   .glance dd { border-top: 0; padding-top: .1rem; }
 }
+#toguide .button { margin: 0 .35rem .6rem 0; }
