@@ -331,7 +331,7 @@ def _plain_behaviors(r):
     if "persist" in str({f.get("group", "") for f in r.get("abilities", [])}).lower(): add("hard_remove")
     if not out:                                   # nothing above fits: say the main reasons in malpeel's own words
         for n, w in enumerate(r["why"][:3]):
-            add(f"raw:why{n}", re.sub(r"^(On the VM it|In the virtual run it|Text suggests:)\s*", "", w["reason"])[:110].capitalize())
+            add(f"raw:why{n}", (lambda x: x[:1].upper() + x[1:])(re.sub(r"^(On the VM it|In the virtual run it|Text suggests:)\s*", "", w["reason"])[:110]))
     return out
 
 CONTROL = re.compile(r"waits for others to connect|port \d+$|listens? |reverse shell|back ?door|remote desktop|cmd\.exe /c whoami|execute shell command")
