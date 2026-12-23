@@ -14,7 +14,7 @@
 <header>
   <div class="top"><p class="name">malpeel <span class="beta" data-i18n="beta">Beta</span></p><span class="top-controls"><select id="langpick" aria-label="Language"></select><button id="dark" type="button" aria-pressed="false">Dark mode</button></span></div>
   <h1  data-i18n="hero">Drop a file you don't trust.</h1>
-  <p class="lead" data-i18n="lead">The file is taken apart in this tab and never uploaded. It never runs on your real system. Scripts and Windows programs run only on a VM, a pretend computer with no disk and no internet. It borrows some of your processor and memory, and is destroyed after every scan.</p>
+  <p class="lead" data-i18n="lead">The file is taken apart in this tab and never uploaded. It never runs on your real system. Scripts and Windows programs run only on a sealed VM with no disk and no internet. It borrows some of your processor and memory, and is destroyed after every scan.</p>
   <p class="betanote" data-i18n="betanote">malpeel is in beta. It is still being tested and can be wrong. Don't rely on it alone.</p>
   <p id="toguide"><a class="button" href="#protect" data-i18n="toguide">Protect your computer and phone</a> <a class="button" href="#malware" data-i18n="tomalware">Types of malware and what to do</a></p>
 </header>
@@ -208,7 +208,7 @@
     <p id="rules"></p>
     <p><a data-file="licenses/THIRD-PARTY.txt" href="licenses/THIRD-PARTY.txt" target="_blank">Credits and licenses</a></p>
     <h2>Attacks from inside and outside</h2>
-    <p><b>Inside: the file you drop here attacks the scanner.</b> It is only ever read, or run on a sealed VM with no disk and no internet. The VM is a pretend computer made of software. It uses a little of your processor and at most about 400 MB of memory, and it is built so the file can't reach your real system or your files. A guard checks malpeel's own code after every scan. If a file hammers, overloads, freezes or tries to escape the VM, the VM is killed and destroyed, you are told, and a clean scanner finishes the rest. The VM is also destroyed after every normal scan.</p>
+    <p><b>Inside: the file you drop here attacks the scanner.</b> It is only ever read, or run on a sealed VM with no disk and no internet. The VM is made of software. It uses a little of your processor and at most about 400 MB of memory, and it is built so the file can't reach your real system or your files. A guard checks malpeel's own code after every scan. If a file hammers, overloads, freezes or tries to escape the VM, the VM is killed and destroyed, you are told, and a clean scanner finishes the rest. The VM is also destroyed after every normal scan.</p>
     <p><b>Outside: someone changes malpeel itself, or makes a fake copy.</b> Every part is pinned to an exact fingerprint, the site is compared with its public source code every six hours, and malpeel refuses to run inside another website.</p>
     <h2>Is this the real malpeel?</h2>
     <p>The only official address is <b>ishino-bop.github.io/Malpeel</b>. malpeel is open source, so anyone can copy it. The real one never asks for a payment, a sign-in, a command to run, or an upload.</p>
