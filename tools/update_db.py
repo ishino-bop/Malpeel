@@ -23,6 +23,8 @@ LOL_ZIP = "https://codeload.github.com/magicsword-io/LOLDrivers/zip/refs/heads/m
 KEEP_DAYS = 60
 # Research labs that publish fresh indicators under licenses that allow sharing with credit.
 # Not used, because their terms don't clearly allow it: Sophos, Avast (no license), Elastic (Elastic License), ANY.RUN and abuse.ch.
+# Email services anyone can use. A criminal's mailbox there says nothing about the service.
+MAIL = set("proton.me protonmail.com protonmail.ch pm.me tutanota.com tutanota.de tuta.io tuta.com keemail.me gmx.com gmx.de gmx.net web.de mail.com mail.ru yandex.ru yandex.com zoho.com fastmail.com aol.com yahoo.com hotmail.com outlook.com icloud.com qq.com 163.com 126.com cock.li airmail.cc disroot.org riseup.net onionmail.org".split())
 LABS = [("ESET Research", "eset/malware-ioc", "master", "BSD-2-Clause"), ("Cisco Talos", "Cisco-Talos/IOCs", "main", "CC0-1.0"), ("Volexity", "volexity/threat-intel", "main", "BSD-2-Clause"),
         ("Zscaler ThreatLabz", "threatlabz/iocs", "main", "MIT"), ("Sekoia.io", "SEKOIA-IO/Community", "main", "Detection Rule License 1.1"), ("ReversingLabs", "reversinglabs/reversinglabs-yara-rules", "develop", "MIT")]
 SUFFIXES = "https://raw.githubusercontent.com/publicsuffix/list/main/public_suffix_list.dat"      # names many people share, such as free web address services (MPL-2.0)
@@ -255,7 +257,7 @@ def main():
         for k, v in h.items():
             hashes.setdefault(k, v)
         for k, v in a.items():
-            if k not in popular and k.removeprefix("www.") not in popular and not SHARED.search(k):
+            if k.removeprefix("www.") not in MAIL and k not in popular and k.removeprefix("www.") not in popular and not SHARED.search(k):
                 addresses.setdefault(k, v)
         more_rules.update(y)
         lab_info.append({"name": lab, "url": f"https://github.com/{repo}", "license": lic, "updated": newest, "fingerprints": len(h), "servers": len(a), "rules": len(y)})

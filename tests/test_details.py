@@ -161,3 +161,11 @@ def test_hostile_files_cannot_stall_the_new_readers():
         t = time.time()
         malpeel.analyze(d, n)
         assert time.time() - t < 15, (n, time.time() - t)
+
+
+def test_shared_services_are_never_called_attack_servers():
+    f = HERE.parent / "threats/db.json"
+    if not f.exists(): pytest.skip("needs the threat list")
+    A = json.loads(f.read_text())["addresses"]
+    for k in ("proton.me", "www.reddit.com", "reddit.com", "gmx.com", "github.com", "google.com", "www.linkedin.com"):
+        assert k not in A, k
