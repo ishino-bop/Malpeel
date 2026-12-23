@@ -10,11 +10,12 @@ const dated = build ? "?" + build : "";
 // A blob worker inherits this page's security policy, so it cannot send the file anywhere either.
 const own = globalThis.MALPEEL_PACK ? await unpackOwn() : null;       // only the offline version has a pack
 const js = (t) => URL.createObjectURL(new Blob([t], { type: "text/javascript" }));
-const code = `self.MALPEEL_BASE = ${JSON.stringify(base)}; self.MALPEEL_BUILD = ${JSON.stringify(dated)};
+const code = own
+  ? `self.MALPEEL_BASE = ""; self.MALPEEL_BUILD = ""; self.onmessage = (e) => { self.MALPEEL_FILES = e.data.own; malpeelMain(); };\n${new TextDecoder().decode(own["worker-offline.js"])}`      // one piece: see tools/build_offline.py
+  : `self.MALPEEL_BASE = ${JSON.stringify(base)}; self.MALPEEL_BUILD = ${JSON.stringify(dated)};
 const held = [];
-const go = (url) => import(url).then(() => held.forEach((e) => self.onmessage(e)));
-self.onmessage = (e) => { if (e.data.own) { self.MALPEEL_FILES = e.data.own; self.onmessage = (x) => held.push(x); go(URL.createObjectURL(new Blob([e.data.own["worker.js"]], { type: "text/javascript" }))); } else held.push(e); };
-${own ? "" : `go(${JSON.stringify(base + "worker.js" + dated)});`}`;
+self.onmessage = (e) => held.push(e);
+import(${JSON.stringify(base + "worker.js" + dated)}).then(() => held.forEach((e) => self.onmessage(e)));`;
 async function unpackOwn() {           // [name length, size, name, bytes] repeated, gzipped, as base64 text
   const raw = await (await new Response(new Blob([Uint8Array.from(atob($("pack").textContent.trim()), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("gzip")))).arrayBuffer();
   $("pack").remove();

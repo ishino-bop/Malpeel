@@ -1,11 +1,24 @@
 #!/usr/bin/env python3
 """Pack the built site into one HTML file that works from a USB stick with no internet."""
-import base64, datetime, gzip, hashlib, re, struct
+import base64, datetime, gzip, hashlib, json, re, struct, subprocess, tempfile
 from pathlib import Path
 
 S = Path("site")
 skip = {"index.html", "style.css", "app.js", "malpeel-offline.html", ".nojekyll", "vendor/familjen.woff2"}
+# The worker and everything it loads, in one piece. Safari refuses to load parts one by one in a page that was opened from disk.
+worker, parts = (S / "worker.js").read_text(), []
+for p in sorted(set(re.findall(r'bring\("([^"]+)"\)', worker))):
+    with tempfile.TemporaryDirectory() as d:
+        src = Path(d) / "part.mjs"
+        src.write_text((S / p).read_text().replace("import.meta.url", json.dumps("https://offline.invalid/" + p)))
+        t = subprocess.run(["npx", "--no-install", "esbuild", str(src), "--format=cjs", "--platform=browser", "--supported:dynamic-import=true", "--charset=utf8", "--minify", "--log-level=error"], cwd="web", capture_output=True, text=True, check=True).stdout
+    parts.append(f"{json.dumps(p)}: () => {{ const module = {{ exports: {{}} }}, exports = module.exports, require = undefined;\n{t}\nreturn module.exports; }}")
+    skip.add(p)
+one = "self.MALPEEL_PARTS = {" + ",\n".join(parts) + "};\nfunction malpeelMain() {\n" + worker + "\n}\n"
 raw = bytearray()
+one = one.encode()
+raw += struct.pack(">II", 17, len(one)) + b"worker-offline.js" + one
+skip.add("worker.js")
 for p in sorted(x for x in S.rglob("*") if x.is_file()):
     n = p.relative_to(S).as_posix()
     if n not in skip:

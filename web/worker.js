@@ -4,7 +4,7 @@ const base = self.MALPEEL_BASE, dated = self.MALPEEL_BUILD || "";
 const own = self.MALPEEL_FILES;
 const get = self.fetch.bind(self);         // malpeel's private key to its own files. The public door gets locked below
 const load = (p) => own ? Promise.resolve(new Response(own[p])) : get(base + p + dated);
-const bring = (p) => import(own ? URL.createObjectURL(new Blob([new TextDecoder().decode(own[p]).replaceAll("import.meta.url", JSON.stringify("https://offline.invalid/" + p))], { type: "text/javascript" })) : base + p + dated);
+const bring = (p) => own ? Promise.resolve(self.MALPEEL_PARTS[p]()) : import(base + p + dated);      // Safari won't load separate parts in a page opened from disk
 const bytes = async (p) => new Uint8Array(await (await load(p)).arrayBuffer());
 const say = (step) => postMessage({ step });
 let py;
