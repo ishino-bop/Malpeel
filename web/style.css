@@ -144,3 +144,8 @@ ul.rows code { min-width: 0; }
 main[hidden], header [hidden] { display: none; }
 .killed { border: 2px solid var(--red); padding: .8rem 1rem; margin: .8rem 0; }
 .killed p { margin: .3rem 0 0; }
+.enginehead { display: flex; gap: .8rem; align-items: baseline; }
+#enginescore { font-size: 2rem; white-space: nowrap; }
+#enginescore.bad { color: var(--red); }
+#enginescore.clear { color: #2e7d32; }
+:root[data-theme="dark"] #enginescore.clear { color: #7bc47f; }

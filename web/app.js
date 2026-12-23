@@ -46,7 +46,7 @@ function boot() {
       ? `Files are checked against ${m.db[1].toLocaleString()} known malware fingerprints and ${m.db[2].toLocaleString()} attack servers from public research labs. List refreshed ${new Date(m.db[0]).toLocaleString()}. `
       : "This copy has no online threat list yet, so it only knows the malware built into it.";
     if (m.db?.[1]) { const a = el("a", "Sources and research labs"); a.href = "licenses/THIRD-PARTY.txt"; if (own) a.href = URL.createObjectURL(new Blob([own["licenses/THIRD-PARTY.txt"]], { type: "text/plain" })); a.rel = "noopener noreferrer"; a.target = "_blank"; $("db").append(a); }
-    if (m.rules) $("rules").textContent = `${m.rules.toLocaleString()} expert detection rules are loaded.`;
+    if (m.rules != null) $("rules").textContent = m.rules ? `${m.rules.toLocaleString()} expert detection rules are loaded.` : "The expert detection rules could not be loaded, so scans are weaker than normal. Refresh the page to try again.";
     if (m.link) return showLink(m.link);
     if (m.slim) return nextInFolder(m.slim);
     if (m.deepAt) deepProgress(...m.deepAt);
@@ -102,12 +102,13 @@ function refresh() {           // big files leave a lot of memory behind, so sta
 // ---------- links ----------
 $("linkform").onsubmit = (e) => { e.preventDefault(); const u = $("link").value.trim(); if (!u) return; if (!ready || busy) return void ($("linkout").textContent = "One moment, the scanner is busy. Try again shortly."); worker.postMessage({ link: u }); };
 function showLink(c) {
-  const [cls, title] = WORDS[c.verdict] || ["warn", "That isn't a web link"], out = $("linkout"), u = el("ul");
+  const [cls, title] = c.verdict === "NOT ON THE LISTS" ? ["", T("notlisted")] : WORDS[c.verdict] || ["warn", T("notlink")], out = $("linkout"), u = el("ul");
   u.append(...c.why.map(([, w]) => el("li", w)));
   out.className = cls;
   const host = (c.host || "").replace(/[^\w.-]/g, ""), look = el("p");
-  if (host) for (const [n, u] of [["urlscan.io", "https://urlscan.io/domain/" + host], ["VirusTotal", "https://www.virustotal.com/gui/domain/" + host], ["Google Safe Browsing", "https://transparencyreport.google.com/safe-browsing/search?url=" + host]]) { const a = el("a", n); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; look.append(a, " "); }
-  out.replaceChildren(el("b", title), ...(c.owner ? [el("p", `This link really belongs to ${c.owner}. malpeel did not visit it.`)] : []), u, ...(cls === "clear" ? [el("p", "That is not proof it is safe. Type the address of important sites yourself instead of using links.")] : []), ...(host ? [el("p", "See what others know about this site:"), look] : []));
+  const more = c.hash ? [["VirusTotal", "https://www.virustotal.com/gui/file/" + c.hash], ...(c.hash.length === 64 ? [["MalwareBazaar", "https://bazaar.abuse.ch/browse.php?search=sha256%3A" + c.hash]] : [])] : c.ip ? [["VirusTotal", "https://www.virustotal.com/gui/ip-address/" + c.ip], ["AbuseIPDB", "https://www.abuseipdb.com/check/" + c.ip]] : null;
+  if (host || more) for (const [n, u] of more || [["urlscan.io", "https://urlscan.io/domain/" + host], ["VirusTotal", "https://www.virustotal.com/gui/domain/" + host], ["Google Safe Browsing", "https://transparencyreport.google.com/safe-browsing/search?url=" + host]]) { const a = el("a", n); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; look.append(a, " "); }
+  out.replaceChildren(el("b", title), ...(c.owner ? [el("p", `This link really belongs to ${c.owner}. malpeel did not visit it.`)] : []), u, ...(cls === "clear" ? [el("p", "That is not proof it is safe. Type the address of important sites yourself instead of using links.")] : []), ...(c.verdict === "NOT ON THE LISTS" ? [el("p", T("notlisted_tip"))] : []), ...(host || more ? [el("p", T("others")), look] : []));
 }
 
 $("pageform").onsubmit = (e) => { e.preventDefault(); const t = $("pagesource").value; if (t.trim().length < 20) return void ($("pagesource").focus()); scan(new File([t], "pasted-page.html", { type: "text/html" })); scrollTo({ top: 0 }); };
@@ -167,6 +168,7 @@ $("deepgo").onclick = () => { if (busy || !lastFile) return; $("deepgo").hidden 
 $("deepstop").onclick = () => { $("deepstop").disabled = true; worker.postMessage({ stop: true }); };
 function showDeep(d, stopped) {
   last.deep = [d, stopped];
+  drawEngines(last.r, d);
   $("deepbox").hidden = true;
   const out = $("deepout"), nodes = [];
   for (const p of d.programs) {
@@ -307,6 +309,21 @@ const WORDS = {
 };
 const LABEL = { bad: "Flagged", warn: "Caution", clear: "Clear", skipped: "Skipped" };
 
+// ---------- one line per engine, like the vendors on VirusTotal ----------
+function drawEngines(r, deep) {
+  const L = (r.engines || []).filter((e) => e.state !== "skipped").map((e) => ({ ...e }));
+  if (deep) {
+    const P = deep.programs, bad = P.reduce((n, p) => n + p.bad, 0), warn = P.reduce((n, p) => n + p.warn, 0);
+    if (P.length) L.push({ engine: "Ghidra", about: "Reads the program's code line by line", state: bad ? "bad" : "clear", detail: `${P.reduce((n, p) => n + p.lines, 0).toLocaleString()} lines read. ${bad} dangerous, ${warn} to be careful with.` });
+  }
+  const flagged = L.filter((e) => e.state === "bad" || e.state === "warn").length, order = ["bad", "warn", "cut", "info", "clear"];
+  L.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+  $("engines").hidden = !L.length;
+  $("enginescore").textContent = `${flagged} / ${L.length}`; $("enginescore").className = flagged ? (L.some((e) => e.state === "bad") ? "bad" : "warn") : "clear";
+  $("enginecount").textContent = T("eng_count").replace("{a}", flagged).replace("{b}", L.length);
+  $("enginelist").replaceChildren(...L.map((e) => { const li = el("li"); li.append(el("span", T("eng_" + e.state), "s " + ({ info: "skipped", cut: "warn" }[e.state] || e.state)), el("b", e.engine), el("span", e.detail || e.about, "d")); return li; }));
+}
+
 function rows(id, list, make) {
   $(id).hidden = !list.length;
   $(id + "list").replaceChildren(...list.map(make));
@@ -368,6 +385,7 @@ function show(r, files, can, auto) {
   v.className = cls;
   v.replaceChildren(el("b", title), el("p", advice), el("p", `This is ${r.label}, ${r.size.toLocaleString()} bytes.`));
   for (const m of r.family_matches) v.append(el("p", `${m.family}, ${m.strength} match. ${m.about}`));
+  drawEngines(r);
   const ran = r.checks.filter((c) => c.state !== "skipped"), hit = ran.filter((c) => c.state !== "clear");
   $("count").textContent = `${hit.length} of ${ran.length} raised a flag. These are malpeel's own checks, not antivirus brands.`;
   $("checks").replaceChildren(...ran.map((c) => {

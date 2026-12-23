@@ -9,6 +9,8 @@
 - **Breach guard.** If a file hammers, overloads, freezes or tries to escape the VM, the VM is killed and destroyed, you are told, and a fresh scanner finishes the rest without a VM. If the alarm goes off again, the scan is stopped completely. The VM is also destroyed after every normal scan. A web page can't delete files on your computer, so delete a bad file yourself.
 - **No false "clean".** If part of a file can't be opened (a password, too many files, damage, or a VM that was stalled), the result is "Not fully checked", never "Looks clean".
 - **Sees work hidden in error handlers.** Some malware breaks on purpose and does its real work in its own error handler, or asks the core of Windows directly to get around security tools. The VM now follows both.
+- **Engine panel, like VirusTotal.** One line per engine and a count of how many flagged the file. All of them run on your device. They are malpeel's own open engines, not the company antivirus engines on VirusTotal.
+- **Search box.** Look up a link, website, IP address or file fingerprint without uploading anything.
 - **Protect your computer and phone.** A plain-English guide on the site for Windows, Mac, Linux, Android and iPhone, with rules of the internet. In English, Spanish and French.
 - **Guarded from the outside too.** Every part of the build is pinned to an exact fingerprint, and the live site is compared with its source every six hours. See [SECURITY.md](SECURITY.md).
 - **Report buttons.** Region-by-region links to official malware/cybercrime reporting portals.

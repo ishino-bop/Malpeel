@@ -35,8 +35,8 @@
   <p><button id="cancel" type="button" hidden>Stop this scan</button></p>
   <p class="folderpick"><label class="button" for="pickdir">Scan a whole folder</label><input type="file" id="pickdir" webkitdirectory multiple></p>
   <form id="linkform">
-    <label for="link">Check a link without opening it</label>
-    <div><input id="link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://"><button>Check link</button></div>
+    <label for="link" data-i18n="search">Search a link, website, IP address or file fingerprint</label>
+    <div><input id="link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://… or SHA-256"><button data-i18n="searchgo">Search</button></div>
     <div id="linkout" role="status"></div>
   </form>
   <details id="pagebox">
@@ -65,6 +65,12 @@
     </figure>
     <h2>What to do</h2>
     <div id="steps"></div>
+    <section id="engines" class="scan">
+      <h2 data-i18n="s_engines">Engines</h2>
+      <p class="enginehead"><b id="enginescore"></b> <span id="enginecount"></span></p>
+      <ul id="enginelist" class="rows"></ul>
+      <p data-i18n="eng_note">These are malpeel's own engines, all run on your device. They are not the 70 or so company antivirus engines on VirusTotal. Use the lookup buttons below to see what those say, without uploading your file.</p>
+    </section>
     <section class="scan">
       <h2>Checks</h2>
       <p id="count"></p>

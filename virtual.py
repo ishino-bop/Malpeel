@@ -46,7 +46,7 @@ def page_info(t, name=""):
         head, _, body = t[a:b].partition(">")
         kind = re.search(r"(?i)\btype\s*=\s*[\"']?([\w/+-]+)", head)
         if body.strip() and not (kind and not re.search(r"(?i)javascript|module|ecmascript|jscript", kind.group(1))) and "vbscript" not in head.lower():
-            scripts.append(re.sub(r"^\s*<!--|-->\s*$", "", body))
+            scripts.append(re.sub(r"^\s*<!--|--!?>\s*$", "", body))
         at = b + 8
     for m in re.finditer(r"<\w{1,20}\b[^<>]{0,500}?\bid\s*=\s*[\"']?([\w-]{1,80})[^<>]{0,2000}>([^<]{1,200000})", t):
         if len(ids) < 300:

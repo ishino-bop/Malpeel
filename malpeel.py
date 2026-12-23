@@ -264,6 +264,55 @@ def check_list(r, exact):
     return out
 
 
+# Every engine gets its own line, like the vendors on VirusTotal: (key, name, what it is, the checks it answers for)
+ENGINES = [("list", "Fingerprint lists", "Known malware files and abused drivers, from public research labs", ("hash", "driver")),
+           ("yara", "YARA-X", "Expert detection rules, on VirusTotal's own open-source engine", ("rules",)),
+           ("family", "malpeel families", "Marks that belong to certain malware families", ("family",)),
+           ("servers", "Attack server list", "Addresses that criminals are known to use", ("servers",)),
+           ("capa", "capa", "Reads what the program's code is able to do", ("abilities",)),
+           ("vm", "Program VM", "Runs Windows programs on a sealed VM and watches", ("virtual",)),
+           ("script", "Script VM", "Runs scripts and web pages on a sealed VM and watches", ("virtual",)),
+           ("build", "Program structure", "Packing, broken parts and programs hidden inside", ("packing", "hidden", "structure")),
+           ("reader", "Document and script reader", "Macros, scripts, emails, shortcuts and app permissions", ("script", "document", "app", "email")),
+           ("text", "Text reader", "Words and commands inside the file", ("text",)),
+           ("disguise", "Disguise check", "Is it really what its name says?", ("disguise",)),
+           ("clam", "ClamAV", "Open-source antivirus, when it is installed", ("clam",))]
+
+
+def engine_list(r):
+    """One line per engine for the whole file, everything inside it included. Only real findings count as flagged, small notes don't."""
+    import engines
+    parts, out = list(everything(r)), []
+    for key, name, about, checks in ENGINES:
+        if key == "vm":
+            mine = [x for x in parts if x.get("unlock")]
+        elif key == "script":
+            mine = [x for x in parts if "virtual" in x and not x.get("unlock")]
+        elif key == "yara":
+            mine = parts if engines.RULES is not None else []
+        elif key == "clam":
+            mine = [x for x in parts if x.get("clamav") is not None]
+        elif key == "servers":
+            mine = [x for x in parts if "iocs" in x] if DB["addresses"] else []
+        elif key in ("capa", "build"):
+            mine = [x for x in parts if x["real_type"] in PROGRAMS]
+        elif key == "reader":
+            mine = [x for x in parts if x["real_type"] in ("script", "office", "ole", "rtf", "pdf", "lnk", "html", "email", "apk", "extension", "crx")]
+        elif key == "text":
+            mine = [x for x in parts if "iocs" in x]
+        else:
+            mine = parts
+        hits = sorted((w for x in mine for w in x["why"] if w["check"] in checks and not w["reason"].startswith("A hidden layer is ")), key=lambda w: -w["points"])
+        pts = max((sum(w["points"] for w in x["why"] if w in hits) for x in mine), default=0)
+        cut = key in ("vm", "script") and any(m[0] in ("early", "wrecked", "stalled") for x in mine for m in x["missed"])
+        state = "skipped" if not mine else "bad" if pts >= 30 else "warn" if pts >= 15 else "cut" if cut else "info" if hits else "clear"
+        out.append({"key": key, "engine": name, "about": about, "state": state, "detail": hits[0]["reason"] if hits else ""})
+    if r.get("vmkill"):                                 # killed from outside, so the VM could not write its own line
+        e = next((e for e in out if e["key"] in ("vm", "script") and e["state"] == "bad"), None) or next(e for e in out if e["key"] == ("vm" if r["real_type"] == "exe" else "script"))
+        e.update(state="bad", detail=r["vmkill"]["what"])
+    return out
+
+
 USE_CLAM = True
 ABILITY_RISK = {"malware-family": 40, "anti-analysis/anti-av": 15, "load-code/shellcode": 15, "host-interaction/process/inject": 15, "collection/browser": 15, "collection/password-manager": 15,
                 "collection/crypto": 15, "communication/c2": 15, "impact/": 15, "collection/keylog": 10, "host-interaction/uac": 15, "targeting": 10}
@@ -641,6 +690,7 @@ def analyze(data, name, depth=0):
         r["weak"] = virtual.weak_spots(data, r, strings)
         PROGS.sort(key=lambda x: -x[0])
         r["services"] = insight.service_checklists(r)
+        r["engines"] = engine_list(r)
     return r
 
 
@@ -670,6 +720,10 @@ def to_text(r, indent=0):
     for m in r["family_matches"]:
         L += ["", f"FAMILY: {m['family']} ({m['strength']} match)", f"  {m['about']}"] + [f"  - {p}" for p in m["proof"]]
     ran = [c for c in r["checks"] if c["state"] != "skipped"]
+    if r.get("engines"):
+        used = [e for e in r["engines"] if e["state"] != "skipped"]
+        word = {"bad": "FLAGGED", "warn": "SUSPECT", "info": "noted", "clear": "nothing", "cut": "cut short"}
+        L += ["", f"Engines: {sum(e['state'] in ('bad', 'warn') for e in used)} of {len(used)} flagged this file"] + [f"  {word[e['state']]:<10}{e['engine']}" + (f": {e['detail'][:110]}" if e["detail"] else "") for e in used]
     L += ["", f"Checks: {sum(c['state'] != 'clear' for c in ran)} of {len(ran)} raised a flag"]
     L += [f"  {({'bad': 'FLAG', 'warn': 'warn', 'clear': 'ok', 'skipped': '-'})[c['state']]:<5} {c['check']}" for c in r["checks"]]
     L += ["", "Look it up (sends only the hash): https://www.virustotal.com/gui/file/" + r["sha256"]]
@@ -818,7 +872,7 @@ def main(argv=None):
     print("Engines: malpeel checks" + "".join(", " + x for x in ready) + (", ClamAV" if engines.CLAM and USE_CLAM else ""), file=sys.stderr)
     if a.link:
         import links
-        c = links.check(a.path, DB["addresses"])
+        c = links.lookup(a.path, DB)
         print(f"{c['verdict']}  (score {c['score']}/100)\nReally goes to: {defang(c['owner']) or 'not a website'}\n" + "\n".join(f"  {defang(w)}" for _, w in c["why"]))
         return 2 if c["score"] >= 60 else 1 if c["score"] >= 30 else 0
     root = Path(a.path)

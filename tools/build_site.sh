@@ -45,6 +45,7 @@ PY
 mkdir -p site/licenses; cp web/licenses/* site/licenses/
 if [ ! -f site/db.json ] && [ -f threats/db.json ]; then cp threats/*.json site/; fi
 [ -f site/db.json ] || python3 tools/update_db.py site/db.json || echo "No threat list yet"
+if [ -f site/rules.json ]; then node tools/check_rules.mjs site/rules.json site/vendor/yara; fi
 python3 tools/build_offline.py
 python3 tools/stamp.py
 touch site/.nojekyll

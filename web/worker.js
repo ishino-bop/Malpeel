@@ -75,14 +75,21 @@ async function loadRules() {
     const y = await bring("vendor/yara/yara_x_js.js"), res = await load("rules.json");
     if (!res.ok) return;
     y.initSync({ module: await bytes("vendor/yara/yara_x_js_bg.wasm") });
-    const c = new y.Compiler(), files = Object.entries((await res.json()).files);
-    for (const g of ["filename", "filepath", "extension", "filetype", "owner"]) c.defineGlobal(g, "");
-    for (let i = 0; i < files.length; i++) {
-      try { c.newNamespace(files[i][0]); c.addSource(files[i][1]); ruleCount += (files[i][1].match(/^\s*(?:(?:private|global)\s+)*rule\s+\w+/gm) || []).length; } catch {}
-      if (i % 25 === 0) await pause();
+    const files = Object.entries((await res.json()).files), GLOBALS = ["filename", "filepath", "extension", "filetype", "owner"];
+    const count = (t) => (t.match(/^\s*(?:(?:private|global)\s+)*rule\s+\w+/gm) || []).length;
+    const fresh = () => { const c = new y.Compiler(); for (const g of GLOBALS) c.defineGlobal(g, ""); return c; };
+    // One broken rule file spoils everything compiled with it, so each file that fails is left out and the rest is compiled again.
+    let good = files;
+    for (let round = 0; round < 4 && !rules; round++) {
+      const c = fresh(), kept = [];
+      for (let i = 0; i < good.length; i++) {
+        try { c.newNamespace(good[i][0]); c.addSource(good[i][1]); kept.push(good[i]); } catch {}
+        if (i % 25 === 0) await pause();
+      }
+      if (kept.length === good.length) { rules = c.build(); ruleCount = good.reduce((n, f) => n + count(f[1]), 0); }
+      good = kept;
     }
-    rules = c.build();
-  } catch { rules = null; }
+  } catch { rules = null; ruleCount = 0; }
 }
 function runRules(data, name) {
   const s = rules.scanner();
@@ -246,7 +253,7 @@ def quick(buf, name, path="", novm=""):          # for whole folders: the verdic
         r["score"], r["verdict"] = max(r["score"], 70), r["verdict"] if r["score"] >= 60 else "HIGHLY SUSPICIOUS"
         r["why"].insert(0, {"reason": odd})
     return json.dumps({"verdict": r["verdict"], "score": r["score"], "label": r["label"], "sha256": r["sha256"], "why": r["why"][0]["reason"] if r["why"] else ""})
-def link(u): return json.dumps(links.check(u, malpeel.DB["addresses"]))
+def link(u): return json.dumps(links.lookup(u, malpeel.DB))
 DEEP, SKIPPED = [], []
 def deep_begin():
     DEEP.clear(); SKIPPED.clear()
@@ -280,6 +287,7 @@ def after_kill(r, novm):          # the VM was killed from outside. This is the 
     r["why"].insert(0, {"points": points, "reason": f"The VM was killed to stop it: {what[0].lower() + what[1:]}", "check": "virtual"})
     for c in r["checks"]:
         if c["check"] == "Virtual run": c["state"], c["detail"] = "bad", what
+    if "engines" in r: r["engines"] = malpeel.engine_list(r)
     return r
 def name_of(r): return r["name"]
 def scan(buf, name, novm=""):

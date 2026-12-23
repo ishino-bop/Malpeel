@@ -162,3 +162,23 @@ def look_email(data, out, bad_hosts=None):
         fl.append((15, "Uses pressure: urgency, threats or requests for money or codes", "email"))
     out["facts"].append(("Links", f"{len(seen)} found"))
     out["text"] = [u for u in seen]
+
+
+def lookup(text, db):
+    """The search box: a file fingerprint, a bare IP address, or a link."""
+    t = re.sub(r"\s", "", text).replace("[.]", ".")
+    if re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", t):
+        t, hit = t.lower(), db["hashes"].get(t.lower()[:32])          # the list keeps the first 32 characters, whichever kind it is
+        import malpeel
+        for fam in malpeel.load_families():
+            if t in fam["sha256"]:
+                hit = [fam["name"], "malpeel's own list"]
+        if hit and len(hit) > 3 and hit[3]:
+            return {"verdict": "SUSPICIOUS", "score": 40, "host": "", "owner": "", "hash": t, "why": [[40, f"{hit[0]} (from {hit[1]}). A real driver with a known hole that attackers bring along to switch off security software"]]}
+        why = [[100, f"This exact file is known malware: {hit[0] or 'no name given'} (from {hit[1] or 'a research lab'})"]] if hit else [[0, f"Not on malpeel's lists of {len(db['hashes']):,} known malware files. New malware won't be on them yet"]]
+        return {"verdict": "KNOWN MALWARE" if hit else "NOT ON THE LISTS", "score": 100 if hit else 0, "host": "", "owner": "", "hash": t, "why": why}
+    if re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}", t) and all(int(x) < 256 for x in t.split(".")):
+        hit = db["addresses"].get(t)
+        return {"verdict": "HIGHLY SUSPICIOUS" if hit is not None else "NOT ON THE LISTS", "score": 90 if hit is not None else 0, "host": "", "owner": "", "ip": t,
+                "why": [[90, f"On a list of attack servers: {hit or 'no details'}"]] if hit is not None else [[0, f"Not on malpeel's lists of {len(db['addresses']):,} attack servers"]]}
+    return check(text, db["addresses"])
