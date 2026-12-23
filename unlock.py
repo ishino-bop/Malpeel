@@ -1153,7 +1153,7 @@ def child():
         resource.setrlimit(resource.RLIMIT_CPU, (int(sys.argv[2]) + 30,) * 2)
         resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))              # it can't write a single byte to any file
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
+        # No limit on processes here: it would also stop the VM's own timer thread for everyone but administrators. seal() blocks new processes instead.
     except (ImportError, ValueError, OSError):
         pass
     data = sys.stdin.buffer.read()

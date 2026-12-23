@@ -29,3 +29,22 @@ def test_killed_vm_is_a_threat_and_scan_finishes(monkeypatch, tmp_path):
     assert not insight.tldr(r)["safe"]
     text = malpeel.to_text(r)
     assert "killed successfully after the threat was detected" in text
+
+
+def test_vm_works_for_an_ordinary_user(tmp_path):
+    """The VM once broke for everyone except administrators. GitHub runs this as an ordinary user, and here it switches to one."""
+    import json
+    import os
+    import subprocess
+    pytest.importorskip("unicorn")
+    exe = Path(pytest.importorskip("distlib").__file__).with_name("t64.exe").read_bytes()
+    run = [sys.executable, "-I", str(Path(unlock.__file__)), "--child", "20", "t64.exe"]
+    kw = {}
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        kw = {"user": 65534, "group": 65534, "extra_groups": []}
+        if subprocess.run([sys.executable, "-c", f"open({str(Path(unlock.__file__))!r}); import unicorn"], capture_output=True, **kw).returncode:
+            pytest.skip("this machine doesn't let an ordinary user read the code")
+    p = subprocess.run(run, input=exe, capture_output=True, env={"UC_IGNORE_REG_BREAK": "1"}, timeout=90, **kw)
+    assert p.stdout.startswith(b"MALPEEL-RESULT"), p.stderr[-300:]
+    r = json.loads(p.stdout[14:])
+    assert r["calls"] > 50 and r["why"] == "it exited by itself"
