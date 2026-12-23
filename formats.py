@@ -122,6 +122,10 @@ def identify(data, name, kind):
         import links
         if links.is_email(data):
             return "email"
+        if ext in PAGE_EXT and len(t) > 3:                 # browsers open these as pages whatever they start with, padding and junk included
+            return "html"
+        if ext in ("bat", "cmd", "hta", "vbs", "vbe", "wsf") and len(t) > 3:      # Windows runs these even with junk in front
+            return "script"
         if printable and len(t) > 3:
             if ext in SCRIPT_EXT or data[:2] == b"#!":
                 return "script"
@@ -160,9 +164,30 @@ def read_zip(data, name, limit=20_000_000):
 
 
 # ---------- scripts ----------
+ROOM = 3_000_000
+ODD = re.compile(r"(?i)fromCharCode|\[char\]|chrw?\(|\\x[0-9a-f]{2}|\\u00|base64|atob|\bset\s|%\w+%|\w[`^]\w|['\"]\s*[+&]\s*['\"]|\beval\b|\biex\b|-e(?:nc|c)?\w*\s|execute|powershell|[A-Za-z0-9+/=]{60}")
+
+
+def condense(t):
+    """Padding is a way to hide: a few bad lines in megabytes of filler. Drop repeats, then keep the odd-looking lines.
+    Answers (text that fits, whether anything had to be left out)."""
+    if len(t) <= ROOM:
+        return t, False
+    lines = list(dict.fromkeys(t.split("\n")))
+    if sum(map(len, lines)) + len(lines) <= ROOM:
+        return "\n".join(lines), False
+    odd, n = [], 0
+    for l in lines:
+        for m in [l] if len(l) < 20_000 else [l[max(0, x.start() - 300):x.start() + 5000] for x in list(ODD.finditer(l))[:50]]:
+            if n < ROOM // 2 and ODD.search(m):
+                odd.append(m)
+                n += len(m)
+    return "\n".join([t[:ROOM // 5], *odd, t[-ROOM // 5:]]), True
+
+
 def tidy_script(t):
     """Undo common scrambling as text only: joins, character codes, escapes, carets, encoded blobs."""
-    start = t = t[:3_000_000]
+    start = t = condense(t)[0]
     q = r"""(?:'([^'\n]*)'|"([^"\n]*)")"""
 
     def codes(m):
@@ -223,10 +248,12 @@ def look_script(data, name, out):
     if codes > 40 or ticks > 15 or names > 20 or (longest > 20_000 and lang in ("PowerShell", "batch", "VBScript", "shell")):
         out["flags"].append((20, "Deliberately scrambled so people can't read it", "script"))
     import virtual
-    if virtual.RUN and len(t) < 3_000_000 and (lang == "JavaScript" or lang in ("HTA", "Windows Script")):
+    if virtual.RUN and len(t) < 20_000_000 and (lang == "JavaScript" or lang in ("HTA", "Windows Script")):
         scripts, page = virtual.page_info(t, clean(name)) if lang != "JavaScript" else ([t], {"name": clean(name)})
         if scripts:
             virtual.judge(virtual.RUN(scripts, page), out, not re.search(r"\brequire\(|\bmodule\.exports|^\s*import\s", t, re.M), bad_list())
+    if len(t) > ROOM and condense(t)[1]:
+        out["missed"].append(["long", name, 0])
     if (c := tidy_script(t)):
         out["layers"].append((f"Script with the scrambling undone.{next((e for e, l in SCRIPT_EXT.items() if l == lang), 'txt')}", c.encode("utf-8", "replace")))
 
@@ -309,6 +336,7 @@ def look_ole(data, name, out):
                 out["flags"].append((15, "Has a file attached inside the document", "document"))
                 out["layers"].append(("File attached inside the document", b[m.start():] if m else b))
         if ole.exists("EncryptedPackage"):
+            out["missed"].append(["locked", name, 0])
             out["flags"].append((10, "Password-protected, so the contents can't be checked", "document"))
 
 
@@ -382,6 +410,7 @@ def look_pdf(data, name, out):
         out["facts"].append(("Links", f"{len(links)} found"))
     if re.search(rb"/Encrypt\b", data):
         out["facts"].append(("Encrypted", "Some contents can't be read"))
+        out["missed"].append(["locked", name, 0])
 
 
 def look_lnk(data, name, out):
@@ -426,6 +455,8 @@ def look_html(data, name, out):
         page["url"] = next((g for g in base_url.groups() if g), "") if base_url else ""
         if scripts:
             virtual.judge(virtual.RUN(scripts, page), out, False, bad_list())
+    elif virtual.RUN:
+        out["missed"].append(["long", name, 0])
     if re.search(r"(?i)<input\b[^>]{0,500}?type\s*=\s*[\"']?password", t):
         import links
         title = (re.search(r"(?is)<title[^>]{0,300}>([^<]{0,300})", t) or [0, ""])[1]
@@ -436,10 +467,12 @@ def look_html(data, name, out):
                     out["flags"].append((60, f"Looks like a {b} sign-in page but sends your password to {to}", "document"))
                     break
     low, at, n = t.lower(), 0, 0
-    while n < 20 and (a := low.find("<script", at)) >= 0 and (b := low.find("</script", a)) >= 0:
+    while n < 400 and (a := low.find("<script", at)) >= 0 and (b := low.find("</script", a)) >= 0:
         at, n = b + 8, n + 1
         if b - a > 200 and (c := tidy_script(t[a:b].partition(">")[2])):
             out["layers"].append(("Page script with the scrambling undone.js", c.encode("utf-8", "replace")))
+    if n >= 400:
+        out["missed"].append(["long", name, 0])
 
 
 # ---------- apps ----------
@@ -804,11 +837,35 @@ def _il(pe, data, limit=60):
 
 
 # ---------- archives ----------
+PAGE_EXT = ("html", "htm", "xhtml", "xht", "shtml", "svg")
+RUNS_EXT = re.compile(r"(?i)\.(?:exe|dll|scr|com|pif|msix?|appx|cpl|sys|ocx|drv|jar|class|dex|jse?|mjs|vb[se]|ws[fh]|hta|chm|psm?1|bat|cmd|lnk|url|reg|inf|sct|sh|command|py[cw]?|pl|rb|php|app|apk|elf|so|dylib|bin|node)$")
+HOLDS_EXT = re.compile(r"(?i)(?:\.(?:zip|7z|rar|cab|gz|tgz|tar|xz|bz2|iso|img|vhdx?|dmg|pkg|deb|rpm|asar|crx|xpi|docm?|dotm?|xls[mbx]?|xlam|ppt[mx]?|ppam|docx|rtf|pdf|one|html?|svg|xml|eml|msg|dat|tmp)|(?:^|/)[^./]+)$")
+HEADS = (b"MZ", b"\x7fELF", b"PK\x03\x04", b"7z\xbc\xaf", b"Rar!", b"#!", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xfe\xed\xfa", b"\xd0\xcf\x11\xe0", b"L\0\0\0", b"MSCF", b"dex\n", b"{\\rt", b"%PDF")
+
+
+def first(names, room, head=None):
+    """Attackers bury one bad file under thousands of harmless ones. So check programs and scripts first, whatever they are called.
+    names: [name]. head(i) -> first bytes of file i. Answers (indexes to open, how many that matter were left out)."""
+    rank = {}
+    for i, n in enumerate(names):
+        n = n.rstrip(" .")                                             # "a.exe ." still opens as a.exe
+        rank[i] = 0 if RUNS_EXT.search(n) else 1 if HOLDS_EXT.search(n) else 2
+    if len(names) > room and head:
+        for i in [i for i in rank if rank[i]][:60_000]:
+            try:
+                if head(i).startswith(HEADS):
+                    rank[i] = 0 if head(i)[:2] in (b"MZ", b"\x7fE", b"#!") else min(rank[i], 1)
+            except Exception:
+                rank[i] = min(rank[i], 1)                              # unreadable, so it counts
+    order = sorted(rank, key=lambda i: (rank[i], i))
+    return order[:room], sum(rank[i] < 2 for i in order[room:])
+
+
 SEVEN = None       # set to a function(bytes, extra switches) -> [(name, bytes)] by unpack.py or the web page
 
 
 def look_archive(data, name, kind, out):
-    got = []
+    got, missed = [], out["missed"]
     if kind in ("gzip", "xz", "bzip2"):
         try:
             d = {"gzip": lambda: zlib.decompressobj(47).decompress(data, LIMIT), "xz": lambda: lzma.LZMADecompressor().decompress(data, LIMIT),
@@ -819,20 +876,35 @@ def look_archive(data, name, kind, out):
     elif kind == "tar":
         try:
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as t:
-                total = 0
+                total, files = 0, []
                 for m in t:
-                    if m.isfile() and m.size <= LIMIT and total + m.size <= 4 * LIMIT and len(got) < 500:
-                        total += m.size
-                        got.append((m.name, t.extractfile(m).read()))
+                    if m.isfile():
+                        files.append(m)
+                    if len(files) >= 200_000:
+                        missed.append(["many", name, 0])
+                        break
+                pick, left = first([m.name for m in files], 500, lambda i: data[files[i].offset_data:files[i].offset_data + 8])
+                if left:
+                    missed.append(["many", name, left])
+                for m in (files[i] for i in pick):
+                    if m.size > LIMIT or total + m.size > 4 * LIMIT:
+                        missed.append(["big", m.name, 0])
+                        continue
+                    total += m.size
+                    got.append((m.name, t.extractfile(m).read()))
         except (tarfile.TarError, OSError, ValueError, EOFError):
             pass
     if not got and SEVEN:
         try:
             got = SEVEN(data, [])
+            missed += [list(x) for x in got if len(x) == 3]
+            got = [x for x in got if len(x) == 2]
         except Exception as e:
             out["facts"].append(("Unpacking", f"failed: {clean(e)[:120]}"))
     if not got:
         out["facts"].append(("Unpacking", "could not be opened (unknown password, damaged, or 7-Zip is not installed)"))
+        if not missed:
+            missed.append(["locked", name, 0])
     out["contents"] = got
 
 
@@ -849,7 +921,7 @@ def look_email(data, out):
 
 def look(data, name, kind):
     kind = identify(data, name, kind)
-    out = {"kind": kind, "label": LABEL.get(kind, f"a {kind} file"), "facts": [], "flags": [], "layers": [], "text": []}
+    out = {"kind": kind, "label": LABEL.get(kind, f"a {kind} file"), "facts": [], "flags": [], "layers": [], "text": [], "missed": [], "size": len(data)}
     try:
         if kind in ("elf", "macho"):
             look_native(data, kind, out)
@@ -860,9 +932,10 @@ def look(data, name, kind):
                 out["layers"].append((f"Packed by PyInstaller: {n}", b))
             if SEVEN and b"\xef\xbe\xad\xdeNullsoftInst" in data:
                 out["facts"].append(("Installer", "Made with NSIS"))
-                out["layers"] += [(f"Inside the installer: {clean(n)}", b) for n, b in SEVEN(data, ["-tNsis"]) if re.search(r"(?i)\.(?:exe|dll|js|vbs|ps1|bat|cmd|asar|7z|zip|nsi|dat|bin)$", n)][:40]
+                out["layers"] += [(f"Inside the installer: {clean(n)}", b) for n, b in (x for x in SEVEN(data, ["-tNsis"]) if len(x) == 2) if re.search(r"(?i)\.(?:exe|dll|js|vbs|ps1|bat|cmd|asar|7z|zip|nsi|dat|bin)$", n)][:40]
             elif b"Inno Setup Setup Data" in data:
                 out["facts"].append(("Installer", "Made with Inno Setup. Its contents can't be opened here"))
+                out["missed"].append(["installer", name, 0])
         elif kind in ARCHIVES:
             look_archive(data, name, kind, out)
         elif kind == "crx":
@@ -875,4 +948,5 @@ def look(data, name, kind):
     except Exception as e:           # hostile files are often broken on purpose
         out["flags"].append((10, "Broken or unusual file structure", "structure"))
         out["facts"].append(("Could not fully read it", clean(e)[:150] or type(e).__name__))
+        out["missed"].append(["broken", name, 0])
     return out

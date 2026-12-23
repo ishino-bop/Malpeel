@@ -30,7 +30,7 @@ cp web/emu.js site/vendor/chip/emu.mjs; cp "$u/LICENSE" site/vendor/chip/LICENSE
 mkdir -p site/vendor/yara; y=$n/@virustotal/yara-x
 cp "$y/pkg/yara_x_js.js" "$y/pkg/yara_x_js_bg.wasm" site/vendor/yara/
 cp "$n/@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2" site/vendor/familjen.woff2
-python3 -m pip install -q --upgrade --no-deps --no-compile --target build/pip pefile==2024.8.26 dnfile==0.18.0 dncil==1.0.2 olefile==0.47
+python3 -m pip install -q --upgrade --no-deps --no-compile --target build/pip --require-hashes --only-binary :all: -r tools/build-requirements.txt
 python3 - <<'PY'
 import zipfile
 from pathlib import Path

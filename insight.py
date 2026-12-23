@@ -185,15 +185,20 @@ def attack(r):
 
 def advice(r):
     if r["verdict"] in ("KNOWN MALWARE", "HIGHLY SUSPICIOUS"):
-        return {"If you never ran it": ["Delete the file and empty the recycle bin.", "Don't rename it or open it to check."],
+        return {"If you never ran it": ["Delete the file, then empty the Trash or Recycle Bin.", "Don't rename it or open it to check.", "If your antivirus finds it too, let the antivirus remove it."],
                 "If you ran it": ["Disconnect that computer from the internet.",
                     "From a different, clean device, change passwords. Start with email, then banking.",
                     "Sign out of all sessions everywhere. Stolen sessions can get past passwords and 2FA.",
+                    "Watch your bank, email and other accounts for anything you don't recognize. If money is missing, call your bank right away.",
                     "Move any crypto to a brand-new wallet and replace API keys.",
-                    "Back up personal files only, then wipe the drive and reinstall Windows (or macOS or Linux) from a USB made on a clean computer.",
+                    "Back up personal files only, then wipe the drive and reinstall the system from a USB made on a clean computer. A repair shop you trust can do this for you.",
                     "If this is a work computer, tell your IT team before you wipe it."]}
     if r["verdict"] == "SUSPICIOUS":
         return {"Before you run it": ["Look the fingerprint up on VirusTotal.", "Download it again from the maker's own site and compare fingerprints.",
+                                       "If you can't confirm where it came from, delete it."]}
+    if r["verdict"] == "NOT FULLY CHECKED":
+        return {"Before you open it": ["If it is an archive with a password, unlock it and drop the files inside here one by one. Don't open them.",
+                                       "Look the fingerprint up on VirusTotal.", "A stranger sending a locked file along with its password is a common malware trick. Delete it.",
                                        "If you can't confirm where it came from, delete it."]}
     return {"Before you run it": ["Look the fingerprint up on VirusTotal. This scan can miss packed malware.",
                                   "Only run it if you trust where it came from."]}
@@ -329,13 +334,18 @@ def _plain_behaviors(r):
             add(f"raw:why{n}", re.sub(r"^(On the VM it|In the virtual run it|Text suggests:)\s*", "", w["reason"])[:110].capitalize())
     return out
 
+CONTROL = re.compile(r"waits for others to connect|port \d+$|listens? |reverse shell|back ?door|remote desktop|cmd\.exe /c whoami|execute shell command")
+NET = re.compile(r"tcp://|udp://|https?://|http request|connect to|asks the server")
+
+
 def _what_it_is(r):
     if r["family_matches"]:
         m = r["family_matches"][0]; return f"{m['family']} — {m['about']}"
     v = " ".join(x["detail"].lower() for x in r.get("virtual", [])) + " " + " ".join(f.get("name", "").lower() for f in r.get("abilities", []))
     kind = []
     if any(w in v for w in ("login data", "wallet", "keychain", "id_rsa", "cookies", "password", "credential", "dpapi")): kind.append("steals saved passwords and personal data")
-    if any(w in v for w in ("listen", "back door", "reverse", "gate.php", "connect")): kind.append("lets someone control the computer from afar")
+    if CONTROL.search(v): kind.append("lets someone control the computer from afar")
+    elif NET.search(v): kind.append("contacts a server on the internet")
     if any(w in v for w in ("run key", "currentversion\\run", "crontab", "launch", "startup", "start every")): kind.append("reinstalls itself on startup")
     packed = any(w["check"] == "packing" for w in r["why"]) or (r.get("unlock") or {}).get("unlocked")
     base = {"a Windows program": "A Windows program", "a Linux program": "A Linux program", "a Mac program": "A Mac program"}.get(r["label"], r["label"].capitalize())
@@ -343,14 +353,22 @@ def _what_it_is(r):
         return base + (", packed to hide what it does" if packed else "")
     return base + " that " + ", and ".join(kind) + ("; it is packed to hide from scanners" if packed else "")
 
+MISSED = {"many": "It holds too many files to open them all. {n} that could be harmful were not opened", "deep": "It has too many layers of archives inside each other", "big": "Too big to unpack: {name}",
+          "locked": "Locked with a password, or damaged: {name}", "installer": "An installer that malpeel can't open: {name}", "long": "Very long, so only the parts that looked odd were unscrambled: {name}", "stalled": "It kept the VM busy until its time or memory ran out, so its ending was not seen. Malware can do this on purpose",
+          "wrecked": "The VM broke or could not start, so this was only read: {name}", "broken": "Damaged, or broken on purpose: {name}"}
+def missed_text(m):
+    return MISSED[m[0]].format(name=m[1] or "a file inside", n=f"{m[2]:,}" if m[2] else "Some")
+
+
 def tldr(r):
     """Plain-English assessment plus language-neutral keys so the page can translate it."""
     score, verdict = r["score"], r["verdict"]
-    safe = score < 30
-    state_key = {"KNOWN MALWARE": "known", "HIGHLY SUSPICIOUS": "unsafe", "SUSPICIOUS": "careful", "NOTHING OBVIOUS": "clean"}.get(verdict, "careful")
+    state_key = {"KNOWN MALWARE": "known", "HIGHLY SUSPICIOUS": "unsafe", "SUSPICIOUS": "careful", "NOT FULLY CHECKED": "partial", "NOTHING OBVIOUS": "clean"}.get(verdict, "careful")
+    safe = state_key == "clean"
     head = {"known": ("Unsafe", "This is known malware. Do not run it."),
             "unsafe": ("Unsafe", "This looks like malware. Do not run it."),
             "careful": ("Be careful", "This has some traits of malware. Treat it as unsafe unless you are sure what it is."),
+            "partial": ("Not fully checked", "Some of this file could not be opened, so this is not a clean result. Treat it as unsafe unless you trust where it came from."),
             "clean": ("Looks clean", "Nothing obvious was found. That is not proof it is safe.")}[state_key]
     behaviors = _plain_behaviors(r) if not safe else []
     # "what it is" as structure the page can reassemble in-language
@@ -358,12 +376,14 @@ def tldr(r):
     v = " ".join(x["detail"].lower() for x in r.get("virtual", [])) + " " + " ".join(f.get("name", "").lower() for f in r.get("abilities", []))
     traits = []
     if any(w in v for w in ("login data", "wallet", "keychain", "id_rsa", "cookies", "password", "credential", "dpapi")): traits.append("steal")
-    if any(w in v for w in ("listen", "back door", "reverse", "gate.php", "connect")): traits.append("control")
-    if any(w in v for w in ("run key", "currentversion\\\\run", "crontab", "launch", "startup", "start every")): traits.append("persist")
+    if CONTROL.search(v): traits.append("control")
+    elif NET.search(v): traits.append("net")
+    if any(w in v for w in ("run key", "currentversion\\run", "crontab", "launch", "startup", "start every")): traits.append("persist")
     packed = bool(any(w["check"] == "packing" for w in r["why"]) or (r.get("unlock") or {}).get("unlocked"))
-    adv_key = "malware" if state_key in ("known", "unsafe") else "suspicious" if state_key == "careful" else "clean"
+    adv_key = "malware" if state_key in ("known", "unsafe") else "suspicious" if state_key == "careful" else "partial" if state_key == "partial" else "clean"
     return {"state": head[0], "safe": safe, "line": head[1], "score": score, "state_key": state_key, "adv_key": adv_key,
-            "what": _what_it_is(r) if not safe else f"{r['label'].capitalize()}. Malpeel found nothing that behaves like malware.",
+            "what": _what_it_is(r) if not safe else f"{r['label'].capitalize()}. malpeel found nothing that behaves like malware.",
+            "missed": r.get("missed", []), "killed": (r.get("vmkill") or {}).get("kind", ""), "missed_text": [missed_text(m) for m in r.get("missed", [])],
             "what_base": base_key, "what_label": r["label"], "what_traits": traits, "packed": packed,
             "does": [t for _, t, _ in behaviors], "does_codes": [[c, e] for c, _, e in behaviors], "ran": bool(r.get("virtual")),
             "remove": advice(r)}
@@ -396,6 +416,8 @@ def report(r):
          "## In plain words", "", f"**What it is:** {md(t['what'])}", ""]
     if t["does"]:
         L += ["**What it does:**", ""] + [f"- {md(x)}" for x in t["does"]] + [""]
+    if t["missed_text"]:
+        L += ["**Not checked:**", ""] + [f"- {md(x)}" for x in t["missed_text"]] + [""]
     L += ["**What to do:**", ""]
     for head, steps in t["remove"].items():
         L += [f"*{head}*", ""] + [f"{i}. {md(s)}" for i, s in enumerate(steps, 1)] + [""]
@@ -412,6 +434,8 @@ def report(r):
     L += ["## Findings", "", "| Check | Result | Detail |", "|---|---|---|"]
     L += [f"| {c['check']} | {({'bad': 'Flagged', 'warn': 'Caution', 'clear': 'Clear', 'skipped': 'Skipped'})[c['state']]} | {md(c['detail'])} |" for c in r["checks"]]
     word = {"bad": "Unsafe", "warn": "Careful", "unknown": "Unknown", "known": "Known name", "info": "Info", "clear": "Good"}
+    if r.get("vmkill"):
+        L += ["", "## The VM was killed", "", f"{r['vmkill']['what']}. The task was killed successfully after the threat was detected. The VM was destroyed, and the rest of the scan finished normally."]
     if r.get("virtual"):
         L += ["", "## What happened in the virtual run", "", "The scripts ran in a sealed virtual machine with a virtual browser and Windows. Nothing real was contacted.", "", "| Rating | What | Detail |", "|---|---|---|"]
         L += [f"| {word[x['level']]} | {md(x['what'])} | {code(x['detail'].replace('http', 'hxxp'))} |" for x in r["virtual"]]

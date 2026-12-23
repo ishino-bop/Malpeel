@@ -9,6 +9,7 @@ const RTL = new Set(["ar", "he", "fa", "ur"]);
 const CAT = {
   en: {
     _name: "English",
+    partial: "Not fully checked", line_partial: "Some of this file could not be opened, so this is not a clean result. Treat it as unsafe unless you trust where it came from.", notChecked: "Not checked:", toguide: "Protect your computer and phone", back: "Back to the scanner", trait_net: "contacts a server on the internet", m_many: "It holds too many files to open them all. {n} that could be harmful were not opened", m_deep: "It has too many layers of archives inside each other", m_big: "Too big to unpack: {name}", m_locked: "Locked with a password, or damaged: {name}", m_installer: "An installer that malpeel can't open: {name}", m_broken: "Damaged, or broken on purpose: {name}", m_long: "Very long, so only the parts that looked odd were unscrambled: {name}", m_stalled: "It kept the VM busy until its time or memory ran out, so its ending was not seen. Malware can do this on purpose", vm_killed: "VM killed: threat detected", vm_done: "The task was killed successfully after the threat was detected. The VM was destroyed, and the rest of the scan finished normally.", vm_rest: "Threat detected. The VM was killed and destroyed. Finishing the rest of the scan…", k_brute: "It hammered the VM with the same calls to wear it out.", k_overload: "It tried to use more memory than the VM has.", k_lag: "It kept the VM busy until the time ran out.", k_stuck: "It froze the VM so it would not stop when told to.", k_breach: "It tried to break out of the VM.", m_wrecked: "The VM broke or could not start, so this was only read: {name}", m_some: "Some", m_file: "a file inside", adv_open: "Before you open it", a_unlock: "If it is an archive with a password, unlock it and drop the files inside here one by one. Don't open them.", a_vt2: "Look the fingerprint up on VirusTotal.", a_lockedmail: "A stranger sending a locked file along with its password is a common malware trick. Delete it.", a_unsure: "If you can't confirm where it came from, delete it.", a_av: "If your antivirus finds it too, let the antivirus remove it.", a_watch: "Watch your bank, email and other accounts for anything you don't recognize. If money is missing, call your bank right away.",
     beta: "Beta", betanote: "malpeel is in beta. It is still being tested and can be wrong. Don't rely on it alone.",
     hero: "Drop a file you don't trust.",
     lead: "Nothing runs on your computer. Scripts and packed programs only run on a VM with no disk and no internet, which is destroyed after every scan.",
@@ -48,19 +49,19 @@ const CAT = {
     adv_never: "If you never ran it",
     adv_ran: "If you ran it",
     adv_before: "Before you run it",
-    a_delete: "Delete the file and empty the recycle bin.",
+    a_delete: "Delete the file, then empty the Trash or Recycle Bin.",
     a_norename: "Don't rename it or open it to check.",
     a_disconnect: "Disconnect that computer from the internet.",
     a_passwords: "From a different, clean device, change passwords. Start with email, then banking.",
     a_sessions: "Sign out of all sessions everywhere. Stolen sessions can get past passwords and 2FA.",
     a_crypto: "Move any crypto to a brand-new wallet and replace API keys.",
-    a_wipe: "Back up personal files only, then wipe the drive and reinstall the system from a USB made on a clean computer.",
+    a_wipe: "Back up personal files only, then wipe the drive and reinstall the system from a USB made on a clean computer. A repair shop you trust can do this for you.",
     a_it: "If this is a work computer, tell your IT team before you wipe it.",
     a_vt: "Look the fingerprint up on VirusTotal. This scan can miss packed malware.",
     a_trust: "Only run it if you trust where it came from.",
     a_confirm: "Download it again from the maker's own site and compare fingerprints. If you can't confirm where it came from, delete it.",
     // sections
-    s_calllog: "Every call it made on the sealed PC",
+    s_calllog: "Every call it made on the VM",
     calls_fmt: "{n} calls, in the order they happened",
     showcalls: "Show the full call list (for technical readers)",
     share_h: "Add it to malpeel's public threat list (optional)",
@@ -68,7 +69,7 @@ const CAT = {
     share_b: "Review and share on GitHub",
     s_report: "Report this malware",
     report_lead: "Reporting helps others. Pick where you are:",
-    s_virtual: "What it did on the sealed PC",
+    s_virtual: "What it did on the VM",
     virt_ran: "This ran on a VM, with no real disk and no internet. The VM was destroyed when the scan ended.",
     s_connections: "Connections",
     s_breach: "Breach guard stopped this scan",
@@ -77,6 +78,7 @@ const CAT = {
   },
   es: {
     _name: "Español",
+    partial: "No se revisó por completo", line_partial: "No se pudo abrir una parte de este archivo, así que esto no es un resultado limpio. Trátalo como peligroso a menos que confíes en su origen.", notChecked: "Sin revisar:", toguide: "Protege tu computadora y tu teléfono", back: "Volver al analizador", trait_net: "se comunica con un servidor en internet", m_many: "Tiene demasiados archivos para abrirlos todos. {n} que podrían ser dañinos no se abrieron", m_deep: "Tiene demasiadas capas de archivos comprimidos, uno dentro de otro", m_big: "Demasiado grande para descomprimir: {name}", m_locked: "Protegido con contraseña o dañado: {name}", m_installer: "Un instalador que malpeel no puede abrir: {name}", m_broken: "Dañado, o roto a propósito: {name}", m_long: "Muy largo, así que solo se descifraron las partes que parecían raras: {name}", m_stalled: "Mantuvo ocupada la VM hasta agotar el tiempo o la memoria, así que no se vio el final. El malware puede hacerlo a propósito", vm_killed: "VM detenida: amenaza detectada", vm_done: "La tarea se detuvo con éxito tras detectar la amenaza. La VM se destruyó y el resto del análisis terminó con normalidad.", vm_rest: "Amenaza detectada. La VM se detuvo y se destruyó. Terminando el resto del análisis…", k_brute: "Bombardeó la VM con las mismas llamadas para agotarla.", k_overload: "Intentó usar más memoria de la que tiene la VM.", k_lag: "Mantuvo ocupada la VM hasta que se acabó el tiempo.", k_stuck: "Congeló la VM para que no se detuviera cuando se le ordenó.", k_breach: "Intentó escapar de la VM.", m_wrecked: "La VM falló o no pudo iniciarse, así que esto solo se leyó: {name}", m_some: "Algunos", m_file: "un archivo interno", adv_open: "Antes de abrirlo", a_unlock: "Si es un archivo comprimido con contraseña, descomprímelo y suelta aquí los archivos de dentro, uno por uno. No los abras.", a_vt2: "Busca la huella en VirusTotal.", a_lockedmail: "Que un desconocido envíe un archivo bloqueado junto con su contraseña es un truco común de malware. Elimínalo.", a_unsure: "Si no puedes confirmar de dónde viene, elimínalo.", a_av: "Si tu antivirus también lo detecta, deja que el antivirus lo elimine.", a_watch: "Vigila tu banco, tu correo y otras cuentas por si ves algo que no reconoces. Si falta dinero, llama a tu banco de inmediato.",
     beta: "Beta", betanote: "malpeel está en beta. Todavía se está probando y puede equivocarse. No dependas solo de él.",
     hero: "Suelta un archivo en el que no confíes.",
     lead: "Nada se ejecuta en tu computadora. Los scripts y los programas comprimidos solo se ejecutan en una PC simulada, sin disco ni internet, que se destruye después de cada análisis.",
@@ -118,12 +120,12 @@ const CAT = {
     a_passwords: "Desde otro dispositivo limpio, cambia tus contraseñas. Empieza por el correo, luego la banca.",
     a_sessions: "Cierra todas las sesiones en todas partes. Las sesiones robadas pueden saltarse contraseñas y la verificación en dos pasos.",
     a_crypto: "Mueve tus criptomonedas a una billetera nueva y reemplaza las claves de API.",
-    a_wipe: "Respalda solo los archivos personales, luego borra el disco y reinstala el sistema desde un USB creado en una computadora limpia.",
+    a_wipe: "Respalda solo los archivos personales, luego borra el disco y reinstala el sistema desde un USB creado en una computadora limpia. Un taller de confianza puede hacerlo por ti.",
     a_it: "Si es una computadora del trabajo, avisa a tu equipo de TI antes de borrarla.",
     a_vt: "Busca la huella en VirusTotal. Este análisis puede no detectar malware comprimido.",
     a_trust: "Ejecútalo solo si confías en su procedencia.",
     a_confirm: "Descárgalo de nuevo desde el sitio oficial del fabricante y compara las huellas. Si no puedes confirmar su origen, elimínalo.",
-    s_calllog: "Cada llamada que hizo en la PC sellada",
+    s_calllog: "Cada llamada que hizo en la VM",
     calls_fmt: "{n} llamadas, en el orden en que ocurrieron",
     showcalls: "Mostrar la lista completa de llamadas (para lectores técnicos)",
     share_h: "Añádelo a la lista pública de amenazas de malpeel (opcional)",
@@ -131,8 +133,8 @@ const CAT = {
     share_b: "Revisar y compartir en GitHub",
     s_report: "Reportar este malware",
     report_lead: "Reportar ayuda a los demás. Elige dónde estás:",
-    s_virtual: "Qué hizo en la PC sellada",
-    virt_ran: "Esto se ejecutó en una PC simulada hecha de matemáticas, sin disco real ni internet. La PC simulada se destruyó al terminar el análisis.",
+    s_virtual: "Qué hizo en la VM",
+    virt_ran: "Esto se ejecutó en una VM, sin disco real ni internet. La VM se destruyó al terminar el análisis.",
     s_connections: "Conexiones",
     s_breach: "El guardián de brechas detuvo este análisis",
     breach_body: "El análisis se detuvo, el archivo se borró de esta página y se inició un analizador nuevo. No abras ese archivo. Una página web no puede borrar archivos de tu computadora, así que elimínalo tú y vacía la papelera.",
@@ -140,6 +142,7 @@ const CAT = {
   },
   fr: {
     _name: "Français",
+    partial: "Pas entièrement vérifié", line_partial: "Une partie de ce fichier n'a pas pu être ouverte : ce n'est donc pas un résultat sain. Considérez-le comme dangereux sauf si vous avez confiance en sa provenance.", notChecked: "Non vérifié :", toguide: "Protéger votre ordinateur et votre téléphone", back: "Retour à l'analyseur", trait_net: "contacte un serveur sur internet", m_many: "Il contient trop de fichiers pour tous les ouvrir. {n} fichiers potentiellement dangereux n'ont pas été ouverts", m_deep: "Il contient trop d'archives imbriquées les unes dans les autres", m_big: "Trop volumineux pour être décompressé : {name}", m_locked: "Protégé par mot de passe ou endommagé : {name}", m_installer: "Un installateur que malpeel ne peut pas ouvrir : {name}", m_broken: "Endommagé, ou cassé volontairement : {name}", m_long: "Très long : seules les parties d'apparence étrange ont été décodées : {name}", m_stalled: "Il a occupé la VM jusqu'à épuiser le temps ou la mémoire, donc sa fin n'a pas été vue. Un logiciel malveillant peut le faire exprès", vm_killed: "VM arrêtée : menace détectée", vm_done: "La tâche a bien été arrêtée après la détection de la menace. La VM a été détruite et le reste de l'analyse s'est terminé normalement.", vm_rest: "Menace détectée. La VM a été arrêtée et détruite. Fin du reste de l'analyse…", k_brute: "Il a bombardé la VM des mêmes appels pour l'épuiser.", k_overload: "Il a essayé d'utiliser plus de mémoire que la VM n'en a.", k_lag: "Il a occupé la VM jusqu'à la fin du temps prévu.", k_stuck: "Il a figé la VM pour qu'elle ne s'arrête pas sur ordre.", k_breach: "Il a essayé de s'échapper de la VM.", m_wrecked: "La VM a échoué ou n'a pas pu démarrer, donc ceci a seulement été lu : {name}", m_some: "Certains", m_file: "un fichier interne", adv_open: "Avant de l'ouvrir", a_unlock: "Si c'est une archive avec mot de passe, décompressez-la et déposez ici les fichiers un par un. Ne les ouvrez pas.", a_vt2: "Recherchez l'empreinte sur VirusTotal.", a_lockedmail: "Un inconnu qui envoie un fichier verrouillé avec son mot de passe est une ruse courante. Supprimez-le.", a_unsure: "Si vous ne pouvez pas confirmer sa provenance, supprimez-le.", a_av: "Si votre antivirus le détecte aussi, laissez l'antivirus le supprimer.", a_watch: "Surveillez votre banque, vos e-mails et vos autres comptes. Si de l'argent a disparu, appelez votre banque immédiatement.",
     beta: "Bêta", betanote: "malpeel est en version bêta. Il est encore en test et peut se tromper. Ne vous fiez pas à lui seul.",
     hero: "Déposez un fichier dont vous vous méfiez.",
     lead: "Rien ne s'exécute sur votre ordinateur. Les scripts et les programmes compressés ne s'exécutent que sur un PC simulé, sans disque ni internet, détruit après chaque analyse.",
@@ -181,12 +184,12 @@ const CAT = {
     a_passwords: "Depuis un autre appareil sain, changez vos mots de passe. Commencez par l'e-mail, puis la banque.",
     a_sessions: "Déconnectez toutes les sessions partout. Les sessions volées peuvent contourner les mots de passe et la double authentification.",
     a_crypto: "Déplacez vos cryptomonnaies vers un tout nouveau portefeuille et remplacez les clés API.",
-    a_wipe: "Sauvegardez uniquement les fichiers personnels, puis effacez le disque et réinstallez le système depuis une clé USB créée sur un ordinateur sain.",
+    a_wipe: "Sauvegardez uniquement les fichiers personnels, puis effacez le disque et réinstallez le système depuis une clé USB créée sur un ordinateur sain. Un réparateur de confiance peut le faire pour vous.",
     a_it: "Si c'est un ordinateur professionnel, prévenez votre équipe informatique avant de l'effacer.",
     a_vt: "Recherchez l'empreinte sur VirusTotal. Cette analyse peut manquer les logiciels malveillants compressés.",
     a_trust: "Ne l'exécutez que si vous faites confiance à sa provenance.",
     a_confirm: "Téléchargez-le à nouveau depuis le site officiel de l'éditeur et comparez les empreintes. Si vous ne pouvez pas confirmer son origine, supprimez-le.",
-    s_calllog: "Chaque appel effectué sur le PC scellé",
+    s_calllog: "Chaque appel effectué sur la VM",
     calls_fmt: "{n} appels, dans l'ordre où ils se sont produits",
     showcalls: "Afficher la liste complète des appels (pour lecteurs techniques)",
     share_h: "L'ajouter à la liste publique de menaces de malpeel (facultatif)",
@@ -194,8 +197,8 @@ const CAT = {
     share_b: "Vérifier et partager sur GitHub",
     s_report: "Signaler ce logiciel malveillant",
     report_lead: "Signaler aide les autres. Choisissez où vous êtes :",
-    s_virtual: "Ce qu'il a fait sur le PC scellé",
-    virt_ran: "Ceci s'est exécuté sur un PC simulé fait de mathématiques, sans disque réel ni internet. Le PC simulé a été détruit à la fin de l'analyse.",
+    s_virtual: "Ce qu'il a fait sur la VM",
+    virt_ran: "Ceci s'est exécuté sur une VM, sans disque réel ni internet. La VM a été détruite à la fin de l'analyse.",
     s_connections: "Connexions",
     s_breach: "Le garde anti-intrusion a arrêté cette analyse",
     breach_body: "L'analyse a été arrêtée, le fichier a été effacé de cette page, et un nouvel analyseur a démarré. N'ouvrez pas ce fichier. Une page web ne peut pas supprimer des fichiers sur votre ordinateur, alors supprimez-le vous-même et videz la corbeille.",
@@ -233,10 +236,202 @@ function behavior(code, extra) {
 // Advice blocks, keyed, so they translate. Returns [{head, steps[]}].
 function adviceBlocks(key) {
   if (key === "malware") return [
-    { head: t("adv_never"), steps: [t("a_delete"), t("a_norename")] },
-    { head: t("adv_ran"), steps: [t("a_disconnect"), t("a_passwords"), t("a_sessions"), t("a_crypto"), t("a_wipe"), t("a_it")] }];
+    { head: t("adv_never"), steps: [t("a_delete"), t("a_norename"), t("a_av")] },
+    { head: t("adv_ran"), steps: [t("a_disconnect"), t("a_passwords"), t("a_sessions"), t("a_watch"), t("a_crypto"), t("a_wipe"), t("a_it")] }];
+  if (key === "partial") return [{ head: t("adv_open"), steps: [t("a_unlock"), t("a_vt2"), t("a_lockedmail"), t("a_unsure")] }];
   if (key === "suspicious") return [{ head: t("adv_before"), steps: [t("a_vt"), t("a_confirm")] }];
   return [{ head: t("adv_before"), steps: [t("a_vt"), t("a_trust")] }];
 }
 
-globalThis.I18N = { LANGS, RTL, pickLang, setLang, cur, t, whatItIs, behavior, adviceBlocks };
+function missed(m) { return t("m_" + m[0]).replace("{name}", m[1] || t("m_file")).replace("{n}", m[2] ? m[2].toLocaleString() : t("m_some")); }
+// The protection guide. Each entry starts with a short bold sentence, then the explanation. Facts checked 22 December 2026.
+const GUIDE = {
+ en: { title: "Protect your computer and phone", lead: "You don't need to do all of this today. The first five steps stop most attacks. All of it is free.", checked: "Checked in December 2026. Menu names can differ a little between versions and phone makers. Never buy security software from a pop-up.", parts: [
+  ["Start here: five steps that stop most attacks", [
+   "Turn on automatic updates. Most break-ins use holes that were already fixed. Update your computer, phone, browser and apps.",
+   "Use a different password for every account. A password manager remembers them for you. The one built into your browser or phone is fine. Use a passkey where a site offers it.",
+   "Turn on two-step sign-in. Start with your email, because it can reset everything else. An authenticator app is safer than a text message.",
+   "Keep a backup that isn't always connected. Copy your files to a drive, then unplug it. That way ransomware can't reach it.",
+   "Never paste a command that a website gives you. A page that says \"press Windows+R\", \"open Terminal\" or \"prove you're human\" by pasting something is trying to infect you."], 1],
+  ["Rules of the internet: do", ["Check the address before you sign in. Read the part just before the first single slash. \"paypal.com.login-help.net\" belongs to login-help.net, not PayPal.", "Type important addresses yourself. Use your own bookmark for your bank, email and shopping instead of a link someone sent.", "Check a surprise request another way. If your boss, a friend or family suddenly needs money or a code, call them on a number you already have. Voices and videos can be faked.", "Keep your birthday, address, school and travel plans private. Strangers use them to guess passwords and to sound like someone you know.", "Use a credit card or a service with buyer protection. It is much easier to get your money back.", "Lock your screen and sign out on shared computers. A private window doesn't sign you out until you close it.", "Report and block. Reporting a scam account helps the next person. If someone threatens you, save the messages first.", "Ask for help early. Being tricked is nothing to be ashamed of, and the first hour matters most."]],
+  ["Rules of the internet: don't", ["Don't trust a padlock alone. It means the connection is private. Scam sites have padlocks too.", "Don't use the same password twice. When one site leaks, criminals try that password everywhere.", "Don't allow notifications from sites you don't know. That is how fake virus warnings get onto your screen.", "Don't share a photo of your ID, card or tickets. The numbers and barcodes are enough to misuse them.", "Don't send private pictures to someone you only know online. Blackmail often starts this way. If it happens, don't pay, and tell someone you trust.", "Don't turn off your antivirus because a download tells you to. A real program almost never needs that.", "Don't scan random QR codes. Treat one like a link from a stranger, and check the address it opens.", "Don't believe a prize, job or investment that is too good. Guaranteed profit and easy money are the oldest tricks there are."]],
+  ["Windows", [
+   "Check that you still get updates. Go to Settings, then Windows Update. Windows 10 stopped getting normal updates in October 2025. Home users can enroll in Extended Security Updates on that same screen, which run until October 12, 2027. Moving to Windows 11 is better if your PC can.",
+   "Keep Windows Security on. It is built in and free, and enough for most people. Open it and check that every shield is green.",
+   "Turn on ransomware protection. In Windows Security, open Virus & threat protection, then Manage ransomware protection. It can block some games and apps until you allow them.",
+   "Show file extensions. In File Explorer choose View, Show, File name extensions. Then \"photo.jpg.exe\" can't pretend to be a photo.",
+   "Don't click past the blue SmartScreen warning. It means Windows doesn't know the program. Stop and check where it came from.",
+   "Say no to permission boxes you didn't expect. If Windows asks to let an app make changes and you didn't start anything, choose No."]],
+  ["Mac", [
+   "Macs get malware too. Most of it steals passwords and crypto, and it often comes from fake apps and pirated software.",
+   "Update macOS. Go to System Settings, General, Software Update, and turn on automatic updates.",
+   "Don't override the warning about an unknown developer. If an app tells you to right-click, open Privacy & Security, or use Terminal to get past the warning, delete it.",
+   "Turn on FileVault. It is in System Settings, Privacy & Security. It protects your files if the Mac is stolen. Keep the recovery key somewhere safe.",
+   "Be careful when an app asks for your Mac password. Fake apps show a password box to steal it. Only type it for something you started yourself."]],
+  ["Linux", [
+   "Install updates often. Turn on automatic security updates if your system offers them.",
+   "Install from your system's own software store first. Look twice at outside sources, such as PPAs, the AUR and scripts from websites. Anyone can publish there.",
+   "Don't pipe a website straight into a shell. Download the script, read it, then decide.",
+   "Don't work as root. Use sudo only when you need it.",
+   "Turn on the firewall. If you use SSH, sign in with keys instead of passwords."]],
+  ["Android phone", [
+   "Install apps only from the Play Store or your phone maker's store. Links in texts, ads and chats that offer an app file are the most common way in.",
+   "Leave Play Protect on. Open the Play Store, tap your picture, then Play Protect.",
+   "Check what your apps can do. Be very careful with any app that asks for Accessibility access. Malware uses it to read your screen and press buttons for you.",
+   "Consider Advanced Protection. On Android 16 or newer, look in Settings, Security & privacy. One switch turns on the strongest settings and blocks apps from outside the store.",
+   "Replace a phone that no longer gets security updates. Look for the date of the last one in Settings under Security & privacy or About phone."]],
+  ["iPhone and iPad", [
+   "Turn on automatic updates. Go to Settings, General, Software Update.",
+   "Turn on Stolen Device Protection. It is in Settings under Face ID & Passcode. It stops a thief who knows your passcode from taking over your account.",
+   "Remove profiles you don't recognize. Look in Settings, General, VPN & Device Management. Most people should have nothing there.",
+   "Ignore pop-ups saying your iPhone has a virus. A web page can't know that. Close the tab.",
+   "Lockdown Mode is for people at special risk. Journalists and activists may need it. It switches off many features, so most people don't."]],
+  ["Email, texts and calls", [
+   "Slow down when a message is urgent. \"Your account closes today\" is meant to stop you from thinking. Go to the site yourself instead of using the link.",
+   "Never share a sign-in code. No real company will ask you for it. Whoever asks is trying to get into your account.",
+   "Don't let a caller control your computer. Microsoft, Apple and your bank don't phone you about a virus.",
+   "Be careful with files you didn't expect, even from friends. Their account may be stolen. Ask them another way first.",
+   "Gift cards and crypto are not payment. Anyone who asks you to pay a bill or a fine that way is a scammer."]],
+  ["Downloads, games and browser add-ons", [
+   "Avoid cracks, cheats and pirated programs. They are one of the most common ways people get password stealers.",
+   "Get programs from the maker's own site. Look at the address closely, because ads above search results can lead to copies.",
+   "Keep few browser extensions. Remove the ones you don't use. An extension can often read every page you open.",
+   "Use an ad blocker. It blocks many fake download buttons."]],
+  ["Your home Wi-Fi", [
+   "Change the router's admin password. This is not the Wi-Fi password. The default is often printed online.",
+   "Update the router. Its app or settings page has an update button. Replace it if the maker has stopped updating it.",
+   "Use WPA3 or WPA2 with a long Wi-Fi password. Turn off WPS.",
+   "Put cameras, TVs and smart plugs on the guest network. Then a hacked gadget can't reach your computer."]],
+  ["If you think you're already infected", [
+   "Disconnect it from the internet first. Turn off Wi-Fi or unplug the cable.",
+   "Change passwords from a different, clean device. Start with email, then banking. Sign out of all other sessions.",
+   "Run a full scan with your antivirus. On Windows, also run the offline scan in Windows Security. It checks before malware can start.",
+   "If it stole passwords or gave someone control, wipe it. Save only your own files, then reinstall the system. This is the only way to be sure.",
+   "Call your bank if money or card details could be involved. Then report it to your country's cybercrime service."]]] },
+ es: { title: "Protege tu computadora y tu teléfono", lead: "No tienes que hacer todo hoy. Los primeros cinco pasos detienen la mayoría de los ataques. Todo es gratis.", checked: "Revisado en diciembre de 2026. Los nombres de los menús pueden variar un poco según la versión y la marca. Nunca compres un programa de seguridad desde una ventana emergente.", parts: [
+  ["Empieza aquí: cinco pasos que detienen la mayoría de los ataques", [
+   "Activa las actualizaciones automáticas. La mayoría de los ataques usan fallos que ya se habían corregido. Actualiza la computadora, el teléfono, el navegador y las aplicaciones.",
+   "Usa una contraseña distinta en cada cuenta. Un gestor de contraseñas las recuerda por ti. El de tu navegador o teléfono sirve. Usa una clave de acceso (passkey) donde el sitio la ofrezca.",
+   "Activa la verificación en dos pasos. Empieza por el correo, porque permite restablecer todo lo demás. Una aplicación de autenticación es más segura que un SMS.",
+   "Guarda una copia que no esté siempre conectada. Copia tus archivos a un disco y desconéctalo. Así el ransomware no puede alcanzarlo.",
+   "Nunca pegues un comando que te dé una página web. Una página que te pide pulsar \"Windows+R\", abrir la Terminal o \"demostrar que eres humano\" pegando algo intenta infectarte."], 1],
+  ["Reglas de internet: sí", ["Revisa la dirección antes de iniciar sesión. Lee la parte justo antes de la primera barra sencilla. \"paypal.com.login-help.net\" pertenece a login-help.net, no a PayPal.", "Escribe tú las direcciones importantes. Usa tu propio marcador para el banco, el correo y las compras en vez de un enlace que te enviaron.", "Confirma por otro medio una petición inesperada. Si tu jefe, un amigo o un familiar necesita de repente dinero o un código, llámalo a un número que ya tengas. Las voces y los videos se pueden falsificar.", "Mantén en privado tu cumpleaños, dirección, escuela y viajes. Los desconocidos los usan para adivinar contraseñas y hacerse pasar por alguien que conoces.", "Paga con tarjeta de crédito o un servicio con protección al comprador. Así es mucho más fácil recuperar el dinero.", "Bloquea la pantalla y cierra sesión en computadoras compartidas. Una ventana privada no cierra tu sesión hasta que la cierras.", "Denuncia y bloquea. Denunciar una cuenta fraudulenta ayuda a la siguiente persona. Si alguien te amenaza, guarda antes los mensajes.", "Pide ayuda pronto. Caer en un engaño no es motivo de vergüenza, y la primera hora es la más importante."]],
+  ["Reglas de internet: no", ["No confíes solo en el candado. Significa que la conexión es privada. Los sitios de estafas también lo tienen.", "No uses la misma contraseña dos veces. Cuando un sitio la filtra, los delincuentes la prueban en todas partes.", "No permitas notificaciones de sitios que no conoces. Así aparecen los falsos avisos de virus en tu pantalla.", "No compartas fotos de tu identificación, tarjeta o boletos. Los números y códigos de barras bastan para usarlos mal.", "No envíes fotos íntimas a alguien que solo conoces en línea. El chantaje suele empezar así. Si ocurre, no pagues y cuéntaselo a alguien de confianza.", "No apagues tu antivirus porque una descarga te lo pida. Un programa real casi nunca lo necesita.", "No escanees códigos QR al azar. Trátalos como el enlace de un desconocido y revisa la dirección que abren.", "No creas en premios, empleos o inversiones demasiado buenos. La ganancia garantizada y el dinero fácil son los trucos más viejos."]],
+  ["Windows", [
+   "Comprueba que sigues recibiendo actualizaciones. Ve a Configuración y luego a Windows Update. Windows 10 dejó de recibir las normales en octubre de 2025. En esa misma pantalla puedes inscribirte en las actualizaciones de seguridad extendidas, que llegan hasta el 12 de octubre de 2027. Si tu PC puede, es mejor pasar a Windows 11.",
+   "Mantén activada Seguridad de Windows. Viene incluida, es gratis y basta para la mayoría. Ábrela y comprueba que todos los escudos estén en verde.",
+   "Activa la protección contra ransomware. En Seguridad de Windows abre Protección contra virus y amenazas y luego Administrar la protección contra ransomware. Puede bloquear algunos juegos y programas hasta que los permitas.",
+   "Muestra las extensiones de archivo. En el Explorador elige Ver, Mostrar, Extensiones de nombre de archivo. Así \"foto.jpg.exe\" no puede hacerse pasar por una foto.",
+   "No ignores el aviso azul de SmartScreen. Significa que Windows no conoce el programa. Detente y comprueba de dónde viene.",
+   "Di que no a los permisos que no esperabas. Si Windows pregunta si una aplicación puede hacer cambios y tú no iniciaste nada, elige No."]],
+  ["Mac", [
+   "Las Mac también tienen malware. La mayoría roba contraseñas y criptomonedas, y suele venir de aplicaciones falsas y programas pirata.",
+   "Actualiza macOS. Ve a Ajustes del Sistema, General, Actualización de software, y activa las automáticas.",
+   "No te saltes el aviso de desarrollador desconocido. Si una aplicación te pide hacer clic derecho, abrir Privacidad y seguridad o usar la Terminal para evitar el aviso, elimínala.",
+   "Activa FileVault. Está en Ajustes del Sistema, Privacidad y seguridad. Protege tus archivos si te roban la Mac. Guarda la clave de recuperación en un lugar seguro.",
+   "Ten cuidado cuando una aplicación pida la contraseña de tu Mac. Las falsas muestran esa ventana para robarla. Escríbela solo para algo que tú iniciaste."]],
+  ["Linux", [
+   "Instala las actualizaciones a menudo. Activa las de seguridad automáticas si tu sistema las ofrece.",
+   "Instala primero desde la tienda de tu sistema. Revisa dos veces las fuentes externas, como los PPA, el AUR y los scripts de páginas web. Cualquiera puede publicar ahí.",
+   "No envíes una página web directamente a la terminal. Descarga el script, léelo y luego decide.",
+   "No trabajes como root. Usa sudo solo cuando haga falta.",
+   "Activa el cortafuegos. Si usas SSH, entra con claves en lugar de contraseñas."]],
+  ["Teléfono Android", [
+   "Instala aplicaciones solo desde Play Store o la tienda de tu fabricante. Los enlaces en mensajes, anuncios y chats que ofrecen un archivo de aplicación son la entrada más común.",
+   "Deja activado Play Protect. Abre Play Store, toca tu foto y luego Play Protect.",
+   "Revisa lo que pueden hacer tus aplicaciones. Ten mucho cuidado con las que piden acceso de Accesibilidad. El malware lo usa para leer tu pantalla y pulsar botones por ti.",
+   "Considera la Protección avanzada. En Android 16 o posterior, búscala en Ajustes, Seguridad y privacidad. Un solo interruptor activa lo más fuerte y bloquea aplicaciones de fuera de la tienda.",
+   "Cambia un teléfono que ya no reciba parches de seguridad. Busca la fecha del último en Ajustes, en Seguridad y privacidad o Acerca del teléfono."]],
+  ["iPhone y iPad", [
+   "Activa las actualizaciones automáticas. Ve a Ajustes, General, Actualización de software.",
+   "Activa la Protección en caso de robo del dispositivo. Está en Ajustes, en Face ID y código. Impide que un ladrón que sabe tu código tome tu cuenta.",
+   "Elimina los perfiles que no reconozcas. Mira en Ajustes, General, VPN y gestión de dispositivos. La mayoría de la gente no debería tener nada ahí.",
+   "Ignora las ventanas que dicen que tu iPhone tiene un virus. Una página web no puede saberlo. Cierra la pestaña.",
+   "El Modo de aislamiento es para personas con un riesgo especial. Puede servir a periodistas y activistas. Desactiva muchas funciones, así que la mayoría no lo necesita."]],
+  ["Correos, mensajes y llamadas", [
+   "Ve despacio cuando un mensaje sea urgente. \"Tu cuenta se cierra hoy\" busca que no pienses. Entra tú al sitio en vez de usar el enlace.",
+   "Nunca compartas un código de inicio de sesión. Ninguna empresa real te lo pedirá. Quien lo pide intenta entrar en tu cuenta.",
+   "No dejes que quien te llama controle tu computadora. Microsoft, Apple y tu banco no llaman por un virus.",
+   "Cuidado con los archivos que no esperabas, incluso de amigos. Pueden haberles robado la cuenta. Pregúntales primero por otro medio.",
+   "Las tarjetas de regalo y las criptomonedas no son una forma de pago. Quien te pide pagar así una factura o una multa es un estafador."]],
+  ["Descargas, juegos y extensiones", [
+   "Evita los cracks, trucos y programas pirata. Son una de las formas más comunes de recibir ladrones de contraseñas.",
+   "Descarga los programas del sitio oficial. Mira bien la dirección, porque los anuncios sobre los resultados de búsqueda pueden llevar a copias.",
+   "Ten pocas extensiones en el navegador. Quita las que no uses. Una extensión a menudo puede leer cada página que abres.",
+   "Usa un bloqueador de anuncios. Elimina muchos botones de descarga falsos."]],
+  ["El Wi-Fi de tu casa", [
+   "Cambia la contraseña de administrador del router. No es la del Wi-Fi. La original suele estar publicada en internet.",
+   "Actualiza el router. Su aplicación o página de ajustes tiene un botón para hacerlo. Cámbialo si el fabricante ya no lo actualiza.",
+   "Usa WPA3 o WPA2 con una contraseña larga. Desactiva WPS.",
+   "Pon cámaras, televisores y enchufes inteligentes en la red de invitados. Así un aparato atacado no llega a tu computadora."]],
+  ["Si crees que ya estás infectado", [
+   "Primero desconéctalo de internet. Apaga el Wi-Fi o quita el cable.",
+   "Cambia las contraseñas desde otro dispositivo limpio. Empieza por el correo y luego el banco. Cierra todas las demás sesiones.",
+   "Haz un análisis completo con tu antivirus. En Windows, haz también el examen sin conexión en Seguridad de Windows. Revisa antes de que el malware pueda iniciarse.",
+   "Si robó contraseñas o dio el control a alguien, borra el equipo. Guarda solo tus propios archivos y reinstala el sistema. Es la única forma de estar seguro.",
+   "Llama a tu banco si puede haber dinero o tarjetas en riesgo. Después denúncialo al servicio de ciberdelitos de tu país."]]] },
+ fr: { title: "Protéger votre ordinateur et votre téléphone", lead: "Inutile de tout faire aujourd'hui. Les cinq premières étapes arrêtent la plupart des attaques. Tout est gratuit.", checked: "Vérifié en décembre 2026. Le nom des menus peut varier selon la version et la marque. N'achetez jamais un logiciel de sécurité depuis une fenêtre surgissante.", parts: [
+  ["Commencez ici : cinq étapes qui arrêtent la plupart des attaques", [
+   "Activez les mises à jour automatiques. La plupart des intrusions passent par des failles déjà corrigées. Mettez à jour l'ordinateur, le téléphone, le navigateur et les applications.",
+   "Utilisez un mot de passe différent pour chaque compte. Un gestionnaire de mots de passe les retient pour vous. Celui du navigateur ou du téléphone convient. Utilisez une clé d'accès (passkey) quand un site le propose.",
+   "Activez la double authentification. Commencez par l'e-mail, car il permet de réinitialiser tout le reste. Une application d'authentification est plus sûre qu'un SMS.",
+   "Gardez une sauvegarde qui n'est pas toujours branchée. Copiez vos fichiers sur un disque, puis débranchez-le. Un rançongiciel ne pourra pas l'atteindre.",
+   "Ne collez jamais une commande donnée par un site web. Une page qui demande \"Windows+R\", d'ouvrir le Terminal ou de \"prouver que vous êtes humain\" en collant quelque chose cherche à vous infecter."], 1],
+  ["Règles d'internet : à faire", ["Vérifiez l'adresse avant de vous connecter. Lisez la partie juste avant la première barre oblique simple. \"paypal.com.login-help.net\" appartient à login-help.net, pas à PayPal.", "Tapez vous-même les adresses importantes. Utilisez votre propre favori pour la banque, l'e-mail et les achats plutôt qu'un lien reçu.", "Vérifiez autrement une demande surprenante. Si votre patron, un ami ou un proche a soudain besoin d'argent ou d'un code, appelez-le à un numéro que vous avez déjà. Les voix et les vidéos peuvent être imitées.", "Gardez privés votre anniversaire, adresse, école et voyages. Des inconnus s'en servent pour deviner vos mots de passe et se faire passer pour un proche.", "Payez par carte de crédit ou avec un service qui protège l'acheteur. Il est bien plus facile de récupérer votre argent.", "Verrouillez l'écran et déconnectez-vous sur les ordinateurs partagés. Une fenêtre privée ne vous déconnecte que lorsqu'elle est fermée.", "Signalez et bloquez. Signaler un compte frauduleux aide la personne suivante. Si quelqu'un vous menace, gardez d'abord les messages.", "Demandez vite de l'aide. Se faire piéger n'a rien de honteux, et la première heure compte le plus."]],
+  ["Règles d'internet : à éviter", ["Ne vous fiez pas au seul cadenas. Il indique que la connexion est privée. Les sites frauduleux en ont aussi.", "N'utilisez pas deux fois le même mot de passe. Quand un site le laisse fuir, les criminels l'essaient partout.", "N'autorisez pas les notifications de sites inconnus. C'est ainsi que de fausses alertes de virus arrivent sur votre écran.", "Ne partagez pas de photo de vos papiers, carte ou billets. Les numéros et codes-barres suffisent pour en abuser.", "N'envoyez pas de photos intimes à quelqu'un que vous ne connaissez qu'en ligne. Le chantage commence souvent ainsi. Si cela arrive, ne payez pas et parlez-en à une personne de confiance.", "Ne désactivez pas l'antivirus parce qu'un téléchargement le demande. Un vrai programme n'en a presque jamais besoin.", "Ne scannez pas de codes QR au hasard. Traitez-les comme le lien d'un inconnu et vérifiez l'adresse ouverte.", "Ne croyez pas à un prix, un emploi ou un placement trop beau. Le gain garanti et l'argent facile sont les plus vieux pièges."]],
+  ["Windows", [
+   "Vérifiez que vous recevez encore des mises à jour. Allez dans Paramètres, puis Windows Update. Windows 10 ne reçoit plus les mises à jour normales depuis octobre 2025. Le même écran permet de s'inscrire aux mises à jour de sécurité étendues, valables jusqu'au 12 octobre 2027. Passer à Windows 11 est préférable si votre PC le permet.",
+   "Gardez Sécurité Windows activée. Elle est intégrée, gratuite et suffit à la plupart des gens. Ouvrez-la et vérifiez que tout est au vert.",
+   "Activez la protection contre les rançongiciels. Dans Sécurité Windows, ouvrez Protection contre les virus et menaces, puis Gérer la protection contre les ransomware. Elle peut bloquer certains jeux et logiciels tant que vous ne les autorisez pas.",
+   "Affichez les extensions de fichiers. Dans l'Explorateur, choisissez Affichage, Afficher, Extensions de noms de fichiers. Ainsi \"photo.jpg.exe\" ne peut plus passer pour une photo.",
+   "N'ignorez pas l'avertissement bleu de SmartScreen. Il signifie que Windows ne connaît pas le programme. Arrêtez-vous et vérifiez sa provenance.",
+   "Refusez les autorisations inattendues. Si Windows demande d'autoriser des modifications alors que vous n'avez rien lancé, choisissez Non."]],
+  ["Mac", [
+   "Les Mac ont aussi des logiciels malveillants. La plupart volent des mots de passe et des cryptomonnaies, souvent via de fausses applications et des logiciels piratés.",
+   "Mettez macOS à jour. Allez dans Réglages Système, Général, Mise à jour logicielle, et activez les mises à jour automatiques.",
+   "Ne contournez pas l'avertissement de développeur inconnu. Si une application demande un clic droit, d'ouvrir Confidentialité et sécurité ou d'utiliser le Terminal pour l'éviter, supprimez-la.",
+   "Activez FileVault. Il se trouve dans Réglages Système, Confidentialité et sécurité. Il protège vos fichiers en cas de vol. Gardez la clé de secours en lieu sûr.",
+   "Méfiez-vous quand une application demande le mot de passe du Mac. Les fausses affichent cette fenêtre pour le voler. Ne le saisissez que pour une action que vous avez lancée."]],
+  ["Linux", [
+   "Installez souvent les mises à jour. Activez celles de sécurité automatiques si votre système les propose.",
+   "Installez d'abord depuis la logithèque de votre système. Vérifiez deux fois les sources externes, comme les PPA, l'AUR et les scripts de sites web. N'importe qui peut y publier.",
+   "N'envoyez pas une page web directement dans un terminal. Téléchargez le script, lisez-le, puis décidez.",
+   "Ne travaillez pas en root. Utilisez sudo seulement si nécessaire.",
+   "Activez le pare-feu. Si vous utilisez SSH, connectez-vous avec des clés plutôt que des mots de passe."]],
+  ["Téléphone Android", [
+   "Installez des applications uniquement depuis le Play Store ou la boutique du fabricant. Les liens dans les SMS, publicités et discussions qui proposent un fichier d'application sont l'entrée la plus courante.",
+   "Laissez Play Protect activé. Ouvrez le Play Store, touchez votre photo, puis Play Protect.",
+   "Vérifiez ce que vos applications peuvent faire. Méfiez-vous beaucoup de celles qui demandent l'accès Accessibilité. Les logiciels malveillants s'en servent pour lire l'écran et appuyer sur des boutons à votre place.",
+   "Pensez à la Protection avancée. Sur Android 16 ou plus récent, cherchez dans Paramètres, Sécurité et confidentialité. Un seul bouton active les réglages les plus forts et bloque les applications hors boutique.",
+   "Remplacez un téléphone qui ne reçoit plus de correctifs. La date du dernier se trouve dans Paramètres, sous Sécurité et confidentialité ou À propos du téléphone."]],
+  ["iPhone et iPad", [
+   "Activez les mises à jour automatiques. Allez dans Réglages, Général, Mise à jour logicielle.",
+   "Activez la Protection en cas de vol de l'appareil. Elle est dans Réglages, sous Face ID et code. Elle empêche un voleur qui connaît votre code de prendre votre compte.",
+   "Supprimez les profils inconnus. Regardez dans Réglages, Général, VPN et gestion de l'appareil. La plupart des gens ne devraient rien y avoir.",
+   "Ignorez les fenêtres qui annoncent un virus sur votre iPhone. Une page web ne peut pas le savoir. Fermez l'onglet.",
+   "Le mode Isolement vise les personnes très exposées. Il peut servir aux journalistes et militants. Il désactive beaucoup de fonctions, donc la plupart n'en ont pas besoin."]],
+  ["E-mails, SMS et appels", [
+   "Ralentissez quand un message est urgent. \"Votre compte ferme aujourd'hui\" sert à vous empêcher de réfléchir. Allez vous-même sur le site sans utiliser le lien.",
+   "Ne partagez jamais un code de connexion. Aucune vraie entreprise ne le demande. Celui qui le demande essaie d'entrer dans votre compte.",
+   "Ne laissez pas un appelant contrôler votre ordinateur. Microsoft, Apple et votre banque n'appellent pas pour un virus.",
+   "Méfiez-vous des fichiers inattendus, même venant d'amis. Leur compte est peut-être volé. Demandez-leur d'abord par un autre moyen.",
+   "Les cartes cadeaux et les cryptomonnaies ne servent pas à payer. Quiconque réclame une facture ou une amende ainsi est un escroc."]],
+  ["Téléchargements, jeux et extensions", [
+   "Évitez les cracks, les logiciels de triche et les programmes piratés. C'est l'une des façons les plus courantes d'attraper un voleur de mots de passe.",
+   "Téléchargez depuis le site officiel. Regardez bien l'adresse, car les publicités au-dessus des résultats peuvent mener à des copies.",
+   "Gardez peu d'extensions de navigateur. Supprimez celles que vous n'utilisez pas. Une extension peut souvent lire chaque page ouverte.",
+   "Utilisez un bloqueur de publicités. Il supprime beaucoup de faux boutons de téléchargement."]],
+  ["Votre Wi-Fi à la maison", [
+   "Changez le mot de passe administrateur de la box ou du routeur. Ce n'est pas celui du Wi-Fi. Celui d'origine est souvent publié en ligne.",
+   "Mettez le routeur à jour. Son application ou sa page de réglages a un bouton pour cela. Remplacez-le si le fabricant ne le met plus à jour.",
+   "Utilisez WPA3 ou WPA2 avec un long mot de passe. Désactivez le WPS.",
+   "Mettez caméras, téléviseurs et prises connectées sur le réseau invité. Un appareil piraté ne pourra pas atteindre votre ordinateur."]],
+  ["Si vous pensez être déjà infecté", [
+   "Déconnectez d'abord l'appareil d'internet. Coupez le Wi-Fi ou débranchez le câble.",
+   "Changez vos mots de passe depuis un autre appareil sain. Commencez par l'e-mail, puis la banque. Fermez toutes les autres sessions.",
+   "Lancez une analyse complète avec votre antivirus. Sous Windows, lancez aussi l'analyse hors ligne dans Sécurité Windows. Elle vérifie avant que le logiciel malveillant puisse démarrer.",
+   "S'il a volé des mots de passe ou donné le contrôle à quelqu'un, effacez tout. Gardez seulement vos propres fichiers, puis réinstallez le système. C'est la seule façon d'être sûr.",
+   "Appelez votre banque si de l'argent ou une carte peut être concerné. Signalez-le ensuite au service de cybercriminalité de votre pays."]]] },
+};
+function guide() { return GUIDE[LANG] || GUIDE.en; }
+globalThis.I18N = { guide, missed, LANGS, RTL, pickLang, setLang, cur, t, whatItIs, behavior, adviceBlocks };

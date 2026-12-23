@@ -541,6 +541,8 @@ class Machine:
                 self.go(at, *a)
             except Stop as e:
                 self.why = str(e)
+                if kill_kind(self.why):
+                    break               # an attack on the VM: nothing else gets to run in it
             if time.time() >= self.end:
                 self.why = "ran out of time"
             if self.why and "exit" not in self.why and not self.threads and not starts:
@@ -559,12 +561,15 @@ class Machine:
                 seen.add(h)
                 out.append((how, b))
         for kind, start, at, mem in self.dumps[-3:]:
-            if kind == "image" and len(self.dirty) >= 2:
-                give("Unlocked program.exe", self.image(mem, at))
-            elif kind == "block":
-                inner = list(programs(mem))
-                if not inner and len(mem.rstrip(b"\0")) > 48:
-                    give("Unlocked code.exe", self.block(start, mem, at))
+            try:                                # one broken piece must never cost the whole report
+                if kind == "image" and len(self.dirty) >= 2:
+                    give("Unlocked program.exe", self.image(mem, at))
+                elif kind == "block":
+                    inner = list(programs(mem))
+                    if not inner and len(mem.rstrip(b"\0")) > 48:
+                        give("Unlocked code.exe", self.block(start, mem, at))
+            except (struct.error, ValueError, OverflowError, IndexError, KeyError, MemoryError, AttributeError):
+                give("Unlocked memory.bin", bytes(mem))
         for how, b in self.blobs + [("Saved in the sealed folder: " + re.split(r"[\\/]", k)[-1][:60], bytes(v)) for k, v in self.files.items()]:
             inner = list(programs(b))
             for x in inner:
@@ -1099,7 +1104,7 @@ def time_for(r, data, depth):
     pe = r.get("pe")
     if not pe or pe.get("dotnet") or pe["cpu"] not in ("x86", "x64") or len(data) > 60 << 20:
         return 0
-    return SECONDS if looks_locked(r, data) else 15 if depth == 0 else 0
+    return SECONDS if looks_locked(r, data) or depth == 0 else 0      # most programs finish in a second or two
 
 
 def looks_locked(r, data):
@@ -1195,6 +1200,21 @@ def isolated(data, name, seconds=SECONDS):
     return r
 
 
+# When a program attacks the VM instead of just running in it, the VM is killed on the spot and that counts against the program.
+# Points: a breakout attempt is proof enough alone. Being slow or hungry is not, because a few honest programs are.
+KILLS = {"brute": (45, "It hammered the VM with the same calls to wear it out"), "overload": (35, "It tried to use more memory than the VM has"),
+         "lag": (35, "It kept the VM busy until the time ran out"), "stuck": (45, "It froze the VM so it would not stop when told to"),
+         "breach": (90, "It tried to break out of the VM")}
+
+
+def kill_kind(why):
+    """Which attack on the VM this was, or nothing for a normal ending."""
+    if why.startswith("it could not start"):
+        return ""
+    return ("brute" if "over and over" in why or "too many calls" in why else "overload" if "too much memory" in why or "too many libraries" in why
+            else "lag" if why == "ran out of time" else "stuck" if "would not stop" in why else "")
+
+
 class Breach(Exception):
     """Something tampered with malpeel itself."""
 
@@ -1282,9 +1302,13 @@ def in_page(make, to_js):
             return {**m.run(), "breach": ""}
         except Exception as e:
             return {"unlocked": False, "layers": [], "events": [], "calls": 0, "top": [], "files": [], "calllog": [], "why": f"it could not start: {str(e)[:120]}", "breach": ""}
-        finally:
+        finally:                        # finished, killed or crashed: the VM is destroyed either way
             if m:
-                m.close()
+                try:
+                    m.close()
+                except Exception:
+                    pass                # already wrecked. The page throws the whole engine away next
+                m.u = None
     return run
 
 

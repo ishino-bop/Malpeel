@@ -16,8 +16,9 @@
   <h1  data-i18n="hero">Drop a file you don't trust.</h1>
   <p class="lead">It gets taken apart in this tab and never uploaded. Nothing runs on your computer. Scripts and packed programs only run on a VM with no disk and no internet, which is destroyed after every scan.</p>
   <p class="betanote" data-i18n="betanote">malpeel is in beta. It is still being tested and can be wrong. Don't rely on it alone.</p>
+  <p id="toguide"><a class="button" href="#protect" data-i18n="toguide">Protect your computer and phone</a></p>
 </header>
-<main>
+<main id="home">
   <section id="tldr" class="scan tldr" hidden>
     <div id="tldrbody"></div>
   </section>
@@ -79,6 +80,7 @@
     </section>
     <section id="virtual" class="scan" hidden>
       <h2>What it did in the virtual machine</h2>
+      <div id="vmkilled" class="killed" hidden></div>
       <p id="virtualhow"></p>
       <p id="virtualnone" hidden>It didn't try anything worth listing.</p>
       <ul id="virtuallist" class="rows"></ul>
@@ -89,7 +91,7 @@
       </div>
     </section>
     <section id="calllog" class="scan" hidden>
-      <h2 data-i18n="s_calllog">Every call it made on the sealed PC</h2>
+      <h2 data-i18n="s_calllog">Every call it made on the VM</h2>
       <p id="callhead"></p>
       <details><summary data-i18n="showcalls">Show the full call list (for technical readers)</summary><ul id="calllist" class="rows calls"></ul></details>
     </section>
@@ -186,10 +188,20 @@
     <p id="db"></p>
     <p id="rules"></p>
     <p><a data-file="licenses/THIRD-PARTY.txt" href="licenses/THIRD-PARTY.txt" target="_blank">Credits and licenses</a></p>
+    <h2>Attacks from inside and outside</h2>
+    <p><b>Inside: the file you drop here attacks the scanner.</b> It is only ever read, or run on a sealed VM with no disk and no internet. A guard checks malpeel's own code after every scan. If a file hammers, overloads, freezes or tries to escape the VM, the VM is killed and destroyed, you are told, and a clean scanner finishes the rest. The VM is also destroyed after every normal scan.</p>
+    <p><b>Outside: someone changes malpeel itself, or makes a fake copy.</b> Every part is pinned to an exact fingerprint, the site is compared with its public source code every six hours, and malpeel refuses to run inside another website.</p>
+    <h2>Is this the real malpeel?</h2>
+    <p>The only official address is <b>ishino-bop.github.io/Malpeel</b>. malpeel is open source, so anyone can copy it. The real one never asks for a payment, a sign-in, a command to run, or an upload.</p>
     <h2>What this can't tell you</h2>
     <p>A clean result does not mean a file is safe. Packed Windows programs are given a chance to unlock themselves, but some know tricks to stay locked. Packed Linux and Mac programs stay locked. A page or script can also notice the VM and behave itself. This is an automated scan, not a review by a human analyst, and no scanner catches every threat.</p>
     <p>Don't open a suspicious file to test it. If your antivirus blocks it here, leave it blocked.</p>
   </section>
+</main>
+<main id="guide" hidden>
+  <p><a class="button" href="#" data-i18n="back">Back to the scanner</a></p>
+  <div id="guidebody"></div>
+  <p><a class="button" href="#" data-i18n="back">Back to the scanner</a></p>
 </main>
 <script src="i18n.js"></script>
 <script src="app.js" type="module"></script>

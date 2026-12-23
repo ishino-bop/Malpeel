@@ -7,6 +7,7 @@ TOOL = shutil.which("7zz") or shutil.which("7z")
 
 
 def seven(data, extra=()):
+    skipped = []
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "archive.bin"
         p.write_bytes(data)
@@ -19,18 +20,24 @@ def seven(data, extra=()):
                 if f.get("Path") and f.get("Folder") != "+" and not f.get("Attributes", "").startswith("D"):
                     items.append((f["Path"], int(f["Size"]) if f.get("Size", "").isdigit() else 0))
             out, total = [], 0
-            for name, size in items[:COUNT]:
+            pick, left = formats.first([n for n, _ in items], COUNT)
+            skipped = [("many", "", left)] if left else []
+            for name, size in (items[i] for i in pick):
                 if size > EACH or total + size > TOTAL or name.startswith(("-", "@")):
+                    skipped.append(("big", name, 0))
                     continue
                 r = subprocess.run([TOOL, "x", "-so", *extra, "-p" + pw, "-bd", "-spd", "--", str(p), name], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+                if r.returncode and not r.stdout:
+                    skipped.append(("locked", name, 0))
                 if r.stdout:
                     total += len(r.stdout)
                     out.append((name, r.stdout))
             if out:
-                return out
-    return []
+                return out + skipped
+    return skipped
 
+
+import formats  # noqa: E402
 
 if TOOL:
-    import formats
     formats.SEVEN = seven

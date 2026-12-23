@@ -31,12 +31,12 @@ function boot() {
   if (own) worker.postMessage({ own });
   worker.onmessage = ({ data: m }) => {
     if (m.breach) return breach(m.breach);
-    if (m.machine != null) { clearTimeout(machineTimer); if (m.machine) { status("Watching the program on a VM. This can take a minute…"); machineTimer = setTimeout(() => breach("The VM would not stop when it was told to"), MACHINE_LIMIT); } else status("Scanning what came out…"); }
+    if (m.machine != null) { clearTimeout(machineTimer); if (m.machine) { status("Watching the program on a VM. This can take a minute…"); machineTimer = setTimeout(() => breach("The VM would not stop when it was told to", "stuck"), MACHINE_LIMIT); } else status("Scanning what came out…"); }
     if (m.step && !(last && !ready)) status(m.step + "…");
     if (m.ready) {
       ready = true;
-      if (!waiting) status(last ? T("done") : T("ready"));
-      if (waiting) { const f = waiting; waiting = null; scan(f); }
+      if (!waiting && !job) status(last ? T("done") : T("ready"));
+      if (waiting) { const f = waiting; waiting = null; scan(f, !!f.deep); }
     }
     if (m.fatal) status("The scanner could not load. Refresh the page. If that fails, try another browser. (" + m.fatal + ")");
     if (m.db) $("db").textContent = m.db[1]
@@ -49,10 +49,9 @@ function boot() {
     if (m.deepAt) deepProgress(...m.deepAt);
     if (m.deep) showDeep(m.deep, m.stopped);
     if (m.result) (m.result.checkup ? showCheckup : show)(m.result, m.files, m.can, m.auto);
-    if (m.failed) { busy = false; status("Could not scan this file: " + m.failed); }
-    if (m.done && m.type !== "deep" && !$("deep").hidden && !$("deepgo").hidden) heavy = false;      // keep the file loaded so a deep scan can still start
+    if (m.failed) { busy = false; job = null; status("Could not scan this file: " + m.failed); }
     if (m.done || m.failed) refresh();
-    if (m.done) { busy = false; status(T("done")); }
+    if (m.done) { busy = false; job = null; status(T("done")); }
   };
   worker.onerror = (e) => { busy = false; status("The scanner stopped. Refresh the page and try again. " + (e.message || "")); };
 }
@@ -60,11 +59,18 @@ function boot() {
 // ---------- breach guard ----------
 const MACHINE_LIMIT = globalThis.MALPEEL_TEST_LIMIT || 100000;     // the VM stops itself after 60 seconds
 let machineTimer = 0;
-function breach(what) {
-  const early = !ready;          // before any file was opened: something is wrong with this copy, so don't start it again and again
+let job = null;                // the file being scanned, so the rest of its scan can finish after the VM is killed
+function breach(what, kind = "breach") {
+  const early = !ready && !job;          // before any file was opened: something is wrong with this copy, so don't start it again and again
   // end the worker first. Everything it held, the file included, goes with it
   clearTimeout(machineTimer);
-  worker.terminate();
+  worker.terminate();            // this destroys the VM and everything in it at once
+  if (job && !job.novm) {        // first alarm for this file: a fresh scanner finishes the rest without a VM
+    job.novm = kind + "|" + what; ready = false;
+    boot(); status(T("vm_rest"));
+    return sendJob();
+  }
+  job = null;                    // the alarm went off again without a VM: this scanner can't be trusted with the file at all
   busy = ready = heavy = false; waiting = last = map = list = null;
   $("report").hidden = $("tldr").hidden = true; $("folder").hidden = true;
   for (const id of ["details", "deepout", "hits", "sealedlist", "virtuallist"]) $(id).replaceChildren();
@@ -75,7 +81,12 @@ function breach(what) {
   boot();
 }
 
-$("cancel").onclick = () => { clearTimeout(machineTimer); worker.terminate(); busy = ready = heavy = false; waiting = null; if (list) { list.stop = true; $("folderstop").hidden = true; } $("deepbox").hidden = true; $("cancel").hidden = true; boot(); };
+async function sendJob() {
+  const j = job;
+  try { const buf = await j.file.arrayBuffer(); if (job === j) worker.postMessage({ file: buf, name: j.file.name, path: j.path, quick: j.quick, novm: j.novm, wantDeep: j.deep }, [buf]); }
+  catch { job = null; busy = false; status("Your computer would not let the page read that file again."); }
+}
+$("cancel").onclick = () => { job = null; clearTimeout(machineTimer); worker.terminate(); busy = ready = heavy = false; waiting = null; if (list) { list.stop = true; $("folderstop").hidden = true; } $("deepbox").hidden = true; $("cancel").hidden = true; boot(); };
 setInterval(() => { $("cancel").hidden = !busy; }, 500);
 
 function refresh() {           // big files leave a lot of memory behind, so start a clean worker
@@ -104,6 +115,14 @@ let saved = ""; try { saved = localStorage.getItem("malpeel-theme") || ""; } cat
 theme(saved || "light");
 $("dark").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; theme(t); try { localStorage.setItem("malpeel-theme", t); } catch {} if (map) strip(map); };
 
+// ---------- another site must not wear malpeel as a mask ----------
+if (!own && window.top !== window.self) {
+  const a = el2("a", "Open malpeel at its own address"); a.href = base; a.target = "_blank"; a.rel = "noopener noreferrer";
+  document.body.replaceChildren(el2("p", "This page is showing malpeel inside another website, so malpeel turned itself off here."), a);
+  throw Error("malpeel does not run inside other websites");
+}
+function el2(tag, text) { const e = document.createElement(tag); e.textContent = text; return e; }
+
 // ---------- language ----------
 const T = (k) => globalThis.I18N.t(k);
 let savedLang = ""; try { savedLang = localStorage.getItem("malpeel-lang") || ""; } catch {}
@@ -113,6 +132,7 @@ for (const [code, name] of Object.entries(I18N.LANGS)) { const o = document.crea
 picker.value = I18N.cur();
 function applyLang() {
   for (const n of document.querySelectorAll("[data-i18n]")) n.textContent = T(n.dataset.i18n);
+  drawGuide();
   $("dark").textContent = document.documentElement.dataset.theme === "dark" ? T("light") : T("dark");
   if (!busy && ready) status(last ? T("done") : T("ready"));
   if (!$("drop").classList.contains("small")) $("droptext").textContent = T("drop");
@@ -122,6 +142,13 @@ function applyLang() {
     if (deep) { last.deep = deep; $("deepgo").hidden = true; showDeep(...deep); }
   }
 }
+// ---------- how to protect yourself ----------
+function drawGuide() {
+  const G = I18N.guide(), mk = (t, x) => { const e = document.createElement(t); if (x) e.textContent = x; return e; };
+  $("guidebody").replaceChildren(mk("h1", G.title), mk("p", G.lead), ...G.parts.map(([h, list, open]) => { const d = mk("details"), u = mk("ul"); d.open = !!open; u.append(...list.map((x) => { const li = mk("li"), k = x.indexOf(". "); li.append(mk("b", x.slice(0, k + 1)), " " + x.slice(k + 2)); return li; })); d.append(mk("summary", h), u); return d; }), mk("p", G.checked));
+}
+function route() { const g = location.hash === "#protect"; $("guide").hidden = !g; $("home").hidden = g; document.querySelector("header > h1").hidden = g; for (const p of document.querySelectorAll("header > p")) p.hidden = g; $("toguide").hidden = g; if (g) scrollTo({ top: 0 }); }
+addEventListener("hashchange", route); route();
 picker.onchange = () => { I18N.setLang(picker.value); try { localStorage.setItem("malpeel-lang", picker.value); } catch {} applyLang(); };
 applyLang();
 
@@ -132,7 +159,8 @@ function deepProgress(done, all, left) {
   const s = Math.round(left / 1000);
   $("deepat").textContent = Number.isNaN(left) ? "Starting" : `Read ${done.toLocaleString()} of ${all.toLocaleString()} functions. About ${s > 90 ? Math.round(s / 60) + " minutes" : s + " seconds"} left.`;
 }
-$("deepgo").onclick = () => { if (busy) return; busy = true; $("deepgo").hidden = true; $("deepbox").hidden = false; $("deepstop").disabled = false; worker.postMessage({ deep: true }); };
+let lastFile = null;
+$("deepgo").onclick = () => { if (busy || !lastFile) return; $("deepgo").hidden = true; scan(lastFile, true); };      // the VM from the first scan is gone, so this starts over with a new one
 $("deepstop").onclick = () => { $("deepstop").disabled = true; worker.postMessage({ stop: true }); };
 function showDeep(d, stopped) {
   last.deep = [d, stopped];
@@ -167,7 +195,7 @@ function fold(title, body) { const d = el("details"); d.append(el("summary", tit
 
 // ---------- whole folders ----------
 let list = null;
-const RANK = { "KNOWN MALWARE": 0, "HIGHLY SUSPICIOUS": 1, "SUSPICIOUS": 2 };
+const RANK = { "KNOWN MALWARE": 0, "HIGHLY SUSPICIOUS": 1, "SUSPICIOUS": 2, "NOT FULLY CHECKED": 3 };
 function scanMany(files) {
   if (busy) return;
   if (!ready) { waiting = files; return status("Got it. Scanning starts when the scanner has loaded."); }
@@ -180,7 +208,7 @@ function scanMany(files) {
 async function nextInFolder(r) {
   const L = list, now = L.files[L.at];
   if (r?.failed) L.failed++;
-  else if (r && r.score >= 30) {
+  else if (r && RANK[r.verdict] != null) {
     L.hits.push({ ...r, path: now.path }); L.hits.sort((a, b) => RANK[a.verdict] - RANK[b.verdict] || b.score - a.score);
     const [cls, title] = WORDS[r.verdict], li = el("li"), b = el("button", now.path, "link"), f = now.file;
     b.onclick = () => { if (!busy) { scan(f); scrollTo({ top: 0 }); } };
@@ -198,10 +226,11 @@ async function nextInFolder(r) {
     $("folderat").textContent = `Scanned ${L.at.toLocaleString()} of ${L.files.length.toLocaleString()}. ${L.hits.length} to look at.`;
     $("folderbar").max = L.files.length; $("folderbar").value = L.at;
     if ((L.used += buf.byteLength) > 150e6) { L.used = 0; ready = false; worker.terminate(); boot(); }   // free the memory
+    job = { file, path: L.files[L.at].path, quick: true };
     worker.postMessage({ quick: true, file: buf, name: file.name, path: L.files[L.at].path }, [buf]);
     return;
   }
-  busy = false;
+  busy = false; job = null;
   const n = Math.min(L.at, L.files.length);
   $("folderat").textContent = `${L.stop ? "Stopped. " : ""}Scanned ${(n - L.big - L.failed).toLocaleString()} files. ${L.hits.length} to look at.` + (L.big ? ` ${L.big} over 100 MB were skipped.` : "") + (L.failed ? ` ${L.failed} could not be read. Antivirus may be blocking them.` : "");
   $("folderbar").value = $("folderbar").max; $("folderstop").hidden = true; $("hitsnone").hidden = L.hits.length > 0; $("savelist").hidden = !L.hits.length;
@@ -219,10 +248,10 @@ async function collect(entries) {
   return out;
 }
 
-async function scan(file) {
+async function scan(file, deep = false) {
   if (Array.isArray(file)) return scanMany(file);
   if (busy) return;
-  if (!ready) { waiting = file; return status("Got it. Scanning starts when the scanner has loaded."); }
+  if (!ready) { waiting = file; waiting.deep = deep; return status("Got it. Scanning starts when the scanner has loaded."); }
   if (file.size > LIMIT) return status("That file is over 100 MB. Use the command line version for big files.");
   busy = true;
   heavy = file.size > BIG;
@@ -237,7 +266,8 @@ async function scan(file) {
   status(T("working"));
   map = new Uint8Array(buf.slice(0)); if (map.length > 20e6) map = null;
   strip(new Uint8Array(buf));
-  worker.postMessage({ file: buf, name: file.name }, [buf]);
+  job = { file, deep }; lastFile = file;
+  worker.postMessage({ file: buf, name: file.name, wantDeep: deep }, [buf]);
   $("folder").classList.toggle("after", !$("folder").hidden);
 }
 
@@ -269,6 +299,7 @@ const WORDS = {
   "KNOWN MALWARE": ["bad", "Known malware", "Delete it. If it was ever run, treat that PC as infected and change your passwords from another device."],
   "HIGHLY SUSPICIOUS": ["bad", "Highly suspicious", "Don't run this. Delete it unless you are sure what it is."],
   "SUSPICIOUS": ["warn", "Suspicious", "Some legitimate programs look like this too. Check the reasons and the lookups below."],
+  "NOT FULLY CHECKED": ["warn", "Not fully checked", "Parts of this file could not be opened, so malpeel can't say it looks clean."],
   "NOTHING OBVIOUS": ["clear", "Nothing obvious", "That is not the same as safe. Check the lookups below before you run it."],
 };
 const LABEL = { bad: "Flagged", warn: "Caution", clear: "Clear", skipped: "Skipped" };
@@ -353,7 +384,7 @@ function show(r, files, can, auto) {
   // ----- plain-English TLDR, on top for everyone -----
   const t = r.tldr;
   if (t) {
-    const cls = t.safe ? "clear" : t.state_key === "careful" ? "warn" : "bad";
+    const cls = t.safe ? "clear" : ["careful", "partial"].includes(t.state_key) ? "warn" : "bad";
     $("tldr").className = "scan tldr " + cls; $("tldr").hidden = false;
     const state = T(t.state_key), line = T("line_" + t.state_key);
     const what = t.safe ? t.what : I18N.whatItIs(t);
@@ -363,6 +394,8 @@ function show(r, files, can, auto) {
       kids.push(el("p", null)); kids.at(-1).append(el("b", T("whatDoes")));
       const u = el("ul", null, "rows"); u.append(...t.does_codes.map(([code, extra]) => el("li", I18N.behavior(code, extra)))); kids.push(u);
     }
+    if (t.killed) { const k = el("div", null, "killed"); k.append(el("b", T("vm_killed")), el("p", T("k_" + t.killed) + " " + T("vm_done"))); kids.splice(1, 0, k); }
+    if (t.missed && t.missed.length) { kids.push(el("p", null)); kids.at(-1).append(el("b", T("notChecked"))); const u = el("ul", null, "rows"); u.append(...t.missed.map((m) => el("li", I18N.missed(m)))); kids.push(u); }
     const steps = el("div", null, "advice");
     for (const blk of I18N.adviceBlocks(t.adv_key)) { const d = el("div"); d.append(el("h3", blk.head)); const ol = el("ol"); ol.append(...blk.steps.map((s) => el("li", s))); d.append(ol); steps.append(d); }
     kids.push(el("p", null)); kids.at(-1).append(el("b", T("whatDo"))); kids.push(steps);
@@ -379,7 +412,7 @@ function show(r, files, can, auto) {
   }
   // ----- report this malware, by region -----
   const rep = r.reporting || [];
-  if (rep.length && !t.safe) {
+  if (rep.length && r.score >= 30) {
     $("report-malware").hidden = false;
     const sel = $("region"), box = $("reportlinks");
     if (!sel.dataset.filled) {
@@ -390,15 +423,17 @@ function show(r, files, can, auto) {
     } else $("region").onchange();
     const en = (k) => { const l = I18N.cur(); I18N.setLang("en"); const v = k(); I18N.setLang(l); return v; };      // the public list is kept in English
     const bad = (r.connections || []).filter((c) => c.level === "bad" || c.level === "warn" || c.level === "unknown").slice(0, 8).map((c) => "- " + String(c.address).replace(/\[\.\]/g, ".").replace(/http/gi, "hxxp").replace(/\./g, "[.]"));
-    const found = en(() => [I18N.whatItIs(t), ...(t.does_codes || []).map(([c, e]) => "- " + I18N.behavior(c, e)), ...(bad.length ? ["", "Addresses (made unclickable):", ...bad] : [])].join("\n")).slice(0, 1800);
+    const found = en(() => [I18N.whatItIs(t), ...(t.does_codes || []).map(([c, e]) => "- " + I18N.behavior(c, e)), ...(bad.length ? ["", "Addresses (made unclickable):", ...bad] : [])].join("\n")).replace(/http/gi, "hxxp").replace(/hxxhxxp/g, "hxxp").replace(/(\w)\.(?=[a-z]{2,}\b)/gi, "$1[.]").replace(/@/g, "(at)").slice(0, 1800);
     $("sharewhat").textContent = `SHA-256: ${r.sha256}\nResult: ${r.verdict}, score ${r.score}/100\nType: ${r.label}\n\n${found}`;
     $("sharelink").href = "https://github.com/Ishino-bop/Malpeel/issues/new?" + new URLSearchParams({ template: "threat-report.yml", title: `Threat report: ${r.sha256.slice(0, 16)}`, sha: r.sha256, verdict: `${r.verdict}, score ${r.score}/100, ${r.label}`, found });
   } else $("report-malware").hidden = true;
-  $("virtualnone").hidden = !(r.virtual && !r.virtual.length); if (r.virtual) $("virtual").hidden = false;
+  $("virtualnone").hidden = !(r.virtual && !r.virtual.length) || !!r.vmkill; if (r.virtual) $("virtual").hidden = false;
   if (/Linux|Mac/.test(r.label)) v.append(el("p", "malpeel's VM runs Windows programs only. This one was read line by line, not run."));
   const u = r.unlock;
-  if (u) heavy = true;               // a VM ran, so this whole worker is thrown away afterwards
+  if (u || r.virtual || r.vmkill) heavy = true;               // a VM ran, so this whole worker is thrown away afterwards
   $("virtualhow").textContent = T("virt_ran");
+  const k = r.vmkill; $("vmkilled").hidden = !k;
+  if (k) { $("virtual").hidden = false; $("vmkilled").replaceChildren(el("b", T("vm_killed")), el("p", T("k_" + k.kind) + (k.detail ? ` (${k.detail})` : "")), el("p", T("vm_done"))); }
   rows("sealed", u?.files || [], ([n, size]) => { const li = el("li"); li.append(el("code", n, "a"), el("span", `${size.toLocaleString()} bytes`, "d")); return li; });
   const con = r.connections || [], loud = con.filter((c) => c.level === "bad" || c.level === "warn"), quiet = con.filter((c) => !loud.includes(c));
   const conline = (c) => line(c.level, { address: `${c.way === "In" ? "" : ""}${c.address}` }, "", `${c.way === "In" ? "Incoming. " : ""}${c.note}. ${c.basis}.`);

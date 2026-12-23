@@ -67,6 +67,14 @@ def judge(events, out, windows=False, bad_hosts=None):
     for kind, d in events:
         d = "".join(c if c.isprintable() else " " for c in d)
         level, note = "info", ""
+        if kind == "kill":
+            if d == "wrecked" or d == "lag" and out.get("size", 0) > 2_000_000:       # big scripts are slow without meaning to be
+                out.setdefault("missed", []).append(["wrecked" if d == "wrecked" else "stalled", "", 0])
+            elif d in ("lag", "overload"):
+                out["kill"] = d
+            continue
+        if kind == "note" and "not available" in d:
+            out.setdefault("missed", []).append(["wrecked", "", 0])
         if kind in ("unpacks", "writes"):
             if len(d) > 60 and d not in unpacked and len(unpacked) < 8:
                 unpacked.append(d)

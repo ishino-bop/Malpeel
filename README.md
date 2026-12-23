@@ -6,7 +6,10 @@
 - **Plain-English TLDR on top, full detail below.** Everyone sees a simple Safe / Be careful / Unsafe verdict, what the file is, what it does, and what to do (including steps if you already ran it). Technical readers get the complete findings underneath.
 - **Sealed VM.** Windows programs run on an emulated PC (Unicorn) with no real disk and no internet, and packed ones can unlock themselves there. Files it "saves" go to a sealed in-memory folder; connections and data-sends are recorded, never made. The VM is destroyed after every scan.
 - **Every call, in order.** The professional view lists every system call the program made, with external connections and data calls marked.
-- **Breach guard.** If a file tampers with the scanner or won't stop, the scan is shut down, the page lets go of the file, and a fresh scanner starts. A web page can't delete files from your computer, so it tells you to. The command line locks the file away (`--restore` gets it back). On Linux, the command line VM also runs in a process that the kernel bars from files, network and other programs.
+- **Breach guard.** If a file hammers, overloads, freezes or tries to escape the VM, the VM is killed and destroyed, you are told, and a fresh scanner finishes the rest without a VM. If the alarm goes off again, the scan is stopped completely. The VM is also destroyed after every normal scan. A web page can't delete files on your computer, so delete a bad file yourself.
+- **No false "clean".** If part of a file can't be opened (a password, too many files, damage, or a VM that was stalled), the result is "Not fully checked", never "Looks clean".
+- **Protect your computer and phone.** A plain-English guide on the site for Windows, Mac, Linux, Android and iPhone, with rules of the internet. In English, Spanish and French.
+- **Guarded from the outside too.** Every part of the build is pinned to an exact fingerprint, and the live site is compared with its source every six hours. See [SECURITY.md](SECURITY.md).
 - **Report buttons.** Region-by-region links to official malware/cybercrime reporting portals.
 - **Languages.** Interface and the plain-English assessment in English, Spanish and French. The detailed findings are still in English, and the translations still need a check by native speakers.
 

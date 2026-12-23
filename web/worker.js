@@ -111,21 +111,37 @@ async function newChip() {
 const chipRun = (x64) => { if (!chip) throw Error("the VM is not available"); return wrap(chip, x64); };
 const chipOn = (on) => postMessage({ machine: on });
 
+function destroyVM() {                     // after every scan, whatever happened in it
+  chip = null;
+  if (vm) vm.stop();
+  py.runPython("import gc; gc.collect()");
+}
+
 let lines = [];
 const LIMIT = 100 * 1024 * 1024, TOTAL = 400 * 1024 * 1024;
 function unpack(data, extra) {             // everything happens in this tab's memory
   const FS = seven?.FS, out = [];
   if (!FS) return JSON.stringify({ n: 0 });
   const wipe = (d) => { for (const x of FS.readdir(d)) if (x !== "." && x !== "..") { const p = d + "/" + x; FS.isDir(FS.lstat(p).mode) ? wipe(p) : FS.unlink(p); } FS.rmdir(d); };
-  const walk = (d, r) => { for (const x of FS.readdir(d)) if (x !== "." && x !== "..") { const p = d + "/" + x, m = FS.lstat(p).mode; if (FS.isDir(m)) walk(p, r + x + "/"); else if (FS.isFile(m) && out.length < 300) { const b = FS.readFile(p); if (b.length && b.length <= LIMIT) out.push([r + x, b]); } } };
+  const walk = (d, r) => { for (const x of FS.readdir(d)) if (x !== "." && x !== "..") { const p = d + "/" + x, st = FS.lstat(p); if (FS.isDir(st.mode)) walk(p, r + x + "/"); else if (FS.isFile(st.mode)) all.push([r + x, p, st.size]); } };
+  const head = (p) => { const f = FS.open(p, "r"), b = new Uint8Array(8); try { FS.read(f, b, 0, 8, 0); } finally { FS.close(f); } return [...b]; };
+  const ROOM = 300; let all = [], listed = 0;
   try {
     FS.mkdir("/w"); FS.writeFile("/w/in", data);
     for (const pw of ["infected", "2026"]) {
       lines = [];
       seven.callMain(["l", "-slt", "-ba", "-p" + pw, ...extra, "/w/in"]);
-      if (lines.reduce((t, l) => t + (l.startsWith("Size = ") ? +l.slice(7) || 0 : 0), 0) > TOTAL) break;
+      if (lines.reduce((t, l) => t + (l.startsWith("Size = ") ? +l.slice(7) || 0 : 0), 0) > TOTAL) { out.push(["big", "", 0]); break; }
+      listed = lines.reduce((t, l) => t + (l.startsWith("Size = ") && +l.slice(7) > 0 ? 1 : 0), 0);
       seven.callMain(["x", "-y", "-p" + pw, ...extra, "-o/w/out", "/w/in"]);
-      try { walk("/w/out", ""); } catch {}
+      all = []; try { walk("/w/out", ""); } catch {}
+      const full = all.filter((x) => x[2] > 0);
+      if (full.length) {                    // programs and scripts first, so nothing can hide behind thousands of harmless files
+        const [order, left] = JSON.parse(py.globals.get("pick_first")(JSON.stringify(full.map((x) => [x[0], full.length > ROOM ? head(x[1]) : []])), ROOM));
+        if (left) out.push(["many", "", left]);
+        for (const k of order) { const [n, p, size] = full[k]; if (size > LIMIT) out.push(["big", n, 0]); else out.push([n, FS.readFile(p)]); }
+        if (listed > full.length) out.push(["locked", `${listed - full.length} files inside`, 0]);
+      }
       if (out.length) break;
       try { wipe("/w/out"); } catch {}
     }
@@ -189,7 +205,10 @@ sys.modules["capstone"] = c
 import malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, _ghidrajs, _sevenjs, _yarajs, _vmjs, _chipjs, virtual, unlock, hashlib, os
 def seven(data, extra=()):
     r = _sevenjs.run(to_js(data), to_js(list(extra)))
-    return [] if isinstance(r, str) else [(x[0], x[1].to_bytes()) for x in r]
+    return [] if isinstance(r, str) else [(x[0], x[1], x[2]) if len(x) == 3 else (x[0], x[1].to_bytes()) for x in r]
+def pick_first(names, room):
+    L = json.loads(names)
+    return json.dumps(formats.first([n for n, _ in L], room, lambda i: bytes(L[i][1])))
 formats.SEVEN = seven
 virtual.RUN = lambda scripts, page: json.loads(_vmjs.run(json.dumps(scripts), json.dumps(page)))
 if os.path.exists("/db.json"):
@@ -216,11 +235,11 @@ def self_check():          # the code in memory and on the virtual disk, boiled 
 def rules_on(n):
     engines.RULES = lambda data, name: engines.tidy([tuple(x) for x in json.loads(_yarajs.run(to_js(data), name))])
     engines.COUNT = n
-def quick(buf, name, path=""):          # for whole folders: the verdict and the main reason only
+def quick(buf, name, path="", novm=""):          # for whole folders: the verdict and the main reason only
     data = buf.to_bytes()
     if checkup.is_report(data): return json.dumps({"verdict": "NOTHING OBVIOUS", "score": 0, "label": "a malpeel checkup", "why": ""})
     unlock.ENABLED = False            # too slow for whole folders. Opening the file itself does it
-    try: r = malpeel.analyze(data, name)
+    try: r = after_kill(malpeel.analyze(data, name), novm)
     finally: unlock.ENABLED = True
     malpeel.PROGS.clear()
     if (odd := checkup.odd_place(path, r["real_type"])):
@@ -250,13 +269,28 @@ def deep_end():
 readcode.WEB = lambda xml, me, cpu: _ghidrajs.run(xml, me, cpu) or None
 def db_info(): return json.dumps([malpeel.DB.get("updated"), len(malpeel.DB["hashes"]), len(malpeel.DB["addresses"])])
 
-def scan(buf, name):
+def after_kill(r, novm):          # the VM was killed from outside. This is the rest of that scan, done by a fresh scanner without a VM
+    if not novm: return r
+    kind, _, detail = novm.partition("|")
+    points, what = unlock.KILLS[kind]
+    r["vmkill"] = {"kind": kind, "what": what, "detail": malpeel.clean(detail)[:200]}
+    r["score"] = min(100, r["score"] + points)
+    if r["verdict"] != "KNOWN MALWARE": r["verdict"] = "HIGHLY SUSPICIOUS" if r["score"] >= 60 else "SUSPICIOUS"
+    r["missed"] = [m for m in r["missed"] if m[0] != "wrecked"] + [["stalled", name_of(r), 0]]
+    r["why"].insert(0, {"points": points, "reason": f"The VM was killed to stop it: {what[0].lower() + what[1:]}", "check": "virtual"})
+    for c in r["checks"]:
+        if c["check"] == "Virtual run": c["state"], c["detail"] = "bad", what
+    return r
+def name_of(r): return r["name"]
+def scan(buf, name, novm=""):
     global data, result
     data = buf.to_bytes()
+    unlock.ENABLED = not novm
     if checkup.is_report(data):
         result = checkup.read(data, malpeel.DB, malpeel.defang)
         return json.dumps(result)
-    result = malpeel.analyze(data, name)
+    result = after_kill(malpeel.analyze(data, name), novm)
+    unlock.ENABLED = True
     result["notes"] = [n for n in result["notes"] if "yara-python" not in n]
     result["tldr"] = insight.tldr(result)
     result["reporting"] = insight.REPORTING
@@ -302,17 +336,17 @@ async function handle(m) {
     if (m.link) return postMessage({ link: JSON.parse(py.globals.get("link")(m.link)) });
     if (m.deep) { await deepScan(); if (guard()) postMessage({ done: true }); return; }
     if (!rules) { say("Loading expert detection rules, first scan only"); await rulesReady; }
-    if (vm) await vm.start();                  // replace any virtual machine that the last script wrecked
-    if (m.quick) { const slim = JSON.parse(py.globals.get("quick")(new Uint8Array(m.file), m.name, m.path || "")); if (guard()) postMessage({ slim }); return; }
+    if (vm && !m.novm) await vm.start();                  // replace any virtual machine that the last script wrecked
+    if (m.quick) { const slim = JSON.parse(py.globals.get("quick")(new Uint8Array(m.file), m.name, m.path || "", m.novm || "")); destroyVM(); if (guard()) postMessage({ slim }); return; }
     await rulesReady;
-    await newChip();
+    if (!m.novm) await newChip();
     say("Taking the file apart");
     let result;
-    try { result = JSON.parse(py.globals.get("scan")(new Uint8Array(m.file), m.name)); }
-    finally { chip = null; }                 // the VM is gone, and everything that was in it
+    try { result = JSON.parse(py.globals.get("scan")(new Uint8Array(m.file), m.name, m.novm || "")); }
+    finally { destroyVM(); }                 // finished, killed or crashed: the VM is gone, and everything that was in it
     if (!guard()) return;                    // no results from a scanner that can't be trusted
     const can = !result.checkup && py.runPython("len(malpeel.PROGS)") > 0;
-    const auto = can && (result.score >= 60 || result.score >= 30 && result.size < 3e6);
+    const auto = can && (m.wantDeep || result.score >= 60 || result.score >= 30 && result.size < 3e6);
     postMessage({ result, files: JSON.parse(py.globals.get("exports")()), can, auto });
     if (auto) await deepScan();
     if (!guard()) return;

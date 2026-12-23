@@ -137,3 +137,10 @@ ul.rows code { min-width: 0; }
 
 .beta { font-size: .7rem; border: 1px solid currentColor; border-radius: .3rem; padding: .05rem .35rem; vertical-align: middle; font-weight: 600; }
 .betanote { font-size: .9rem; opacity: .85; }
+
+#guide li { margin: .6rem 0; }
+#guide summary { font-size: 1.15rem; font-weight: 600; padding: .5rem 0; }
+#guide details { border-top: 1px solid var(--low); }
+main[hidden], header [hidden] { display: none; }
+.killed { border: 2px solid var(--red); padding: .8rem 1rem; margin: .8rem 0; }
+.killed p { margin: .3rem 0 0; }

@@ -14,7 +14,9 @@ MAX_FILE = 300 * 1024 * 1024      # refuse bigger inputs
 MAX_MEMBER = 100 * 1024 * 1024    # per file inside a zip
 MAX_TOTAL = 400 * 1024 * 1024     # per zip, unpacked (zip-bomb guard)
 MAX_MEMBERS = 500
-MAX_DEPTH = 3
+MAX_DEPTH = 6
+MAX_WORK = 1500                   # files opened in one scan, however they are nested
+WORK = {"files": 0, "bytes": 0}
 
 MAGIC = [(b"MZ", "exe"), (b"PK\x03\x04", "zip"), (b"PK\x05\x06", "zip"),
          (b"7z\xbc\xaf\x27\x1c", "7z"), (b"Rar!\x1a\x07", "rar"),
@@ -295,7 +297,20 @@ def run_yara(data):
 PROGS = []         # programs seen in the last scan, for the deep scan: (score, name, bytes)
 
 
+def looks_worth(why):
+    """The VM never started. Unsupported processors are fine to read only, anything else means the run is missing."""
+    return not re.search("only Intel|not available|too large", why)
+
+
+def full():
+    return WORK["files"] >= MAX_WORK or WORK["bytes"] > 3 * MAX_TOTAL
+
+
 def analyze(data, name, depth=0):
+    if depth == 0:
+        WORK.update(files=0, bytes=0)
+    WORK["files"] += 1
+    WORK["bytes"] += len(data)
     if depth == 0:
         PROGS.clear()
     r = {"name": clean(name), "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
@@ -480,6 +495,15 @@ def analyze(data, name, depth=0):
 
     import insight, unlock, virtual
     freed = []
+
+    def killed(kind, detail=""):
+        points, what = unlock.KILLS[kind]
+        r["vmkill"] = {"kind": kind, "what": what, "detail": clean(detail)[:200]}
+        look["missed"].append(["stalled", name, 0])
+        if not (kind == "lag" and len(data) > 20_000_000):          # huge files are slow without meaning to be
+            add(points, f"The VM was killed to stop it: {what[0].lower() + what[1:]}", "virtual")
+    if look.get("kill"):
+        killed(look["kill"])
     r["why"], r["score"] = why, score                 # what is known so far decides whether unlocking is worth the time
     if depth < 2 and unlock.ENABLED and unlock.RUN and (seconds := unlock.time_for(r, data, depth)):
         u = unlock.RUN(data, name, seconds)
@@ -491,6 +515,10 @@ def analyze(data, name, depth=0):
             for f in flags:
                 add(*f)
         freed = u["layers"]
+        if (k := unlock.kill_kind(u["why"])):
+            killed(k)
+        elif "wrecked" in u["why"] or "could not start" in u["why"] and looks_worth(u["why"]):
+            look["missed"].append(["wrecked", name, 0])
     r["layers"] = []
     if depth < MAX_DEPTH and r["real_type"] not in ZIPS and r["real_type"] not in formats.ARCHIVES:
         seen, peeled = {r["sha256"]}, freed + look["layers"] + insight.peel(data, r.get("hidden_programs", []), pe, kind_of)
@@ -499,6 +527,9 @@ def analyze(data, name, depth=0):
             if h in seen or not blob:
                 continue
             seen.add(h)
+            if full():
+                look["missed"].append(["many", name, 0])
+                break
             x = analyze(blob, how, depth + 1)
             x["how"] = how
             r["layers"].append(x)
@@ -506,22 +537,41 @@ def analyze(data, name, depth=0):
         if worst and worst["score"] >= 60:
             add(worst["score"], f"A hidden layer is {worst['verdict'].lower()}: {worst['how']}", "hidden")
 
+    missed = list(look.get("missed", []))                 # what this scan could not open. Never call a file clean while hiding this
     if r["real_type"] in ZIPS or r["real_type"] in formats.ARCHIVES:
         r["contents"] = []
         if depth >= MAX_DEPTH:
             r["notes"].append("Nested too deep, stopped here")
+            missed.append(["deep", name, 0])
         elif r["real_type"] in formats.ARCHIVES:
-            for n, blob in look.get("contents", [])[:MAX_MEMBERS]:
+            got = look.get("contents", [])
+            pick, left = formats.first([n for n, _ in got], MAX_MEMBERS, lambda i: got[i][1][:8])
+            if left:
+                missed.append(["many", name, left])
+            for n, blob in (got[i] for i in pick):
+                if full():
+                    missed.append(["many", name, 0])
+                    break
                 r["contents"].append(analyze(blob, n, depth + 1))
         else:
             total = 0
             try:
                 z = zipfile.ZipFile(io.BytesIO(data))
-                for i in z.infolist()[:MAX_MEMBERS]:
-                    if i.is_dir():
-                        continue
+                files = [i for i in z.infolist() if not i.is_dir() or i.file_size]
+
+                def head(k):
+                    with z.open(files[k]) as f:
+                        return f.read(8)
+                pick, left = formats.first([i.filename for i in files], MAX_MEMBERS, head)
+                if left:
+                    missed.append(["many", name, left])
+                for i in (files[k] for k in pick):
+                    if full():
+                        missed.append(["many", name, 0])
+                        break
                     if i.file_size > MAX_MEMBER or total + i.file_size > MAX_TOTAL:
                         r["notes"].append(f"Skipped {clean(i.filename)}: too large")
+                        missed.append(["big", i.filename, 0])
                         continue
                     blob = None
                     for pw in (None, b"infected", b"2026"):
@@ -533,11 +583,13 @@ def analyze(data, name, depth=0):
                             continue
                     if blob is None or len(blob) > MAX_MEMBER:
                         r["notes"].append(f"Could not open {clean(i.filename)} (password or unsupported format)")
+                        missed.append(["locked", i.filename, 0])
                         continue
                     total += len(blob)
                     r["contents"].append(analyze(blob, i.filename, depth + 1))
             except (zipfile.BadZipFile, NotImplementedError, ValueError, OSError) as e:
                 r["notes"].append(f"Broken zip: {clean(str(e))}")
+                missed.append(["broken", name, 0])
         worst = max(r["contents"], key=lambda c: c["score"], default=None)
         if worst and worst["score"]:
             add(worst["score"], f"Contains {worst['name']}: {worst['verdict']}", "archive")
@@ -546,11 +598,21 @@ def analyze(data, name, depth=0):
         for fm in x["family_matches"]:
             if not any(q["family"] == fm["family"] for q in matches):
                 matches.append({**fm, "proof": [f"found inside: {x.get('how', x['name'])}"] + fm["proof"]})
+    for x in r["layers"] + r.get("contents", []):
+        missed += x.get("missed", [])
+        if x.get("vmkill") and not r.get("vmkill"):
+            r["vmkill"] = x["vmkill"]
+    seen = []
+    for m in missed:
+        m = [m[0], clean(str(m[1]))[-120:], int(m[2])]
+        if m not in seen:
+            seen.append(m)
+    r["missed"] = seen[:12]
     r["score"] = min(score, 100)
     r["verdict"] = ("KNOWN MALWARE" if any(m["strength"] == "exact" for m in matches) or
                     any(c["verdict"] == "KNOWN MALWARE" for c in r.get("contents", []) + r["layers"])
                     else "HIGHLY SUSPICIOUS" if r["score"] >= 60 else "SUSPICIOUS" if r["score"] >= 30
-                    else "NOTHING OBVIOUS")
+                    else "NOT FULLY CHECKED" if r["missed"] else "NOTHING OBVIOUS")
     r["why"] = sorted(why, key=lambda x: -x["points"])
     r["forecast"] = insight.forecast(r, strings, defang, clean)
     r["attack"] = insight.attack(r)
@@ -585,6 +647,8 @@ def to_text(r, indent=0):
         L = [f"=== {t['state'].upper()} === {t['line']}", "", f"In plain words: {t['what']}"]
         if t["does"]:
             L += ["", "What it does:"] + [f"  - {x}" for x in t["does"]]
+        if t["missed_text"]:
+            L += ["", "Not checked:"] + [f"  - {x}" for x in t["missed_text"]]
         L += [""]
         for head, steps in t["remove"].items():
             L += [f"{head}:"] + [f"  {i}. {s}" for i, s in enumerate(steps, 1)]
@@ -624,6 +688,8 @@ def to_text(r, indent=0):
         L += ["", "Connections:"] + [f"  {RATE[c['level']]} {c['way']:<3} {c['address'][:90]}  ({c['note']})" for c in r["connections"][:40]]
     if r.get("unlock"):
         L += ["", "VM: " + ("it unlocked itself, and the hidden code was scanned" if r["unlock"]["unlocked"] else "nothing new was unlocked") + f". It ended because {r['unlock']['why']}."]
+    if indent == 0 and r.get("vmkill"):
+        L += ["", f"VM KILLED: {r['vmkill']['what']}.", "The task was killed successfully after the threat was detected. The VM was destroyed, and the rest of the scan finished normally."]
     if r.get("virtual"):
         L += ["", "What it did there (nothing real was touched):"] + [f"  {RATE.get(v['level'], '       ')} {v['what']}: {defang(v['detail'])[:150]}" for v in r["virtual"][:30]]
     if any(w["state"] == "warn" for w in r.get("weak", [])):
@@ -749,11 +815,12 @@ def main(argv=None):
     files = [root] if root.is_file() else sorted(f for f in root.rglob("*") if f.is_file() and not f.is_symlink())
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    worst = 0
+    worst, partial = 0, False
     for f in files:
         try:
             if f.stat().st_size > MAX_FILE:
                 print(f"SKIPPED {clean(str(f))}: over {MAX_FILE // 1024 // 1024} MB")
+                partial = True
                 continue
             data = f.read_bytes()
         except OSError as e:
@@ -802,9 +869,9 @@ def main(argv=None):
         import insight
         Path(f"{stem}.report.md").write_text(insight.report(r))
         print(text if len(files) == 1 else f"{r['verdict']:<18} {r['score']:>3}  {clean(str(f))}")
-        worst = max(worst, r["score"])
+        worst, partial = max(worst, r["score"]), partial or bool(r["missed"])
     print(f"\nReports saved in {out}")
-    return 2 if worst >= 60 else 1 if worst >= 30 else 0
+    return 2 if worst >= 60 else 1 if worst >= 30 or partial else 0
 
 
 if __name__ == "__main__":
