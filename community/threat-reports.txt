@@ -1,0 +1,13 @@
+malpeel community threat list
+=============================
+Files that malpeel users chose to report after a scan. UNVERIFIED: malpeel is in beta and
+anyone can send a report. Check a fingerprint against other sources before acting on it.
+No files are stored here, only fingerprints and descriptions. Addresses are made unclickable.
+One entry per report, newest at the bottom. Format:
+
+  date | SHA-256 | malpeel's result | issue number
+      what malpeel found
+
+Reports
+-------
+(none yet)

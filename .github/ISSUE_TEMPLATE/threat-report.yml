@@ -1,0 +1,37 @@
+name: Threat report (from a scan)
+description: Add a file that malpeel flagged to the public threat list. Use the button on the results page so the details are filled in.
+title: "Threat report: "
+labels: ["threat report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This will be **public**. Read it before posting and remove anything private.
+        **Never attach the file itself or link to a download of it.** The fingerprint is enough.
+  - type: input
+    id: sha
+    attributes:
+      label: SHA-256 fingerprint
+    validations: {required: true}
+  - type: input
+    id: verdict
+    attributes:
+      label: malpeel's result
+    validations: {required: true}
+  - type: textarea
+    id: found
+    attributes:
+      label: What malpeel found
+    validations: {required: true}
+  - type: input
+    id: source
+    attributes:
+      label: Where did the file come from? (optional)
+      description: In general terms only, for example "email attachment" or "a game download site". No personal details.
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Before you post
+      options:
+        - label: I have not attached the file or a link to download it
+          required: true

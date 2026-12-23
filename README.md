@@ -172,6 +172,10 @@ If `engine/` is missing, build it: `tools/build_ghidra_engine.sh ghidra-master.z
 
 Edit `rules/families.json`, or drop YARA files in `rules/` (command line only).
 
+## Community threat list
+
+After a scan flags a file, you can choose to share the finding. The button opens a GitHub issue with the fingerprint and findings filled in, and you decide whether to post it. The page itself never sends anything. Reports are collected in [`community/`](community/README.md) and are **unverified**.
+
 ## License
 
 malpeel itself is free and open source under the **GNU GPL, version 2 or later** (`GPL-2.0-or-later`, see [LICENSE](LICENSE)). Use it, change it and share it. If you share a changed version, share its source under the same terms.

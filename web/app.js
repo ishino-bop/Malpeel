@@ -388,6 +388,11 @@ function show(r, files, can, auto) {
       const draw = () => { const [, links] = rep[sel.value || 0]; box.replaceChildren(...links.map(([n, u]) => { const a = el("a", n, "button"); a.href = u + (u.includes("virustotal") ? "/" + r.sha256 : ""); a.target = "_blank"; a.rel = "noopener noreferrer"; return a; })); };
       sel.onchange = draw; draw();
     } else $("region").onchange();
+    const en = (k) => { const l = I18N.cur(); I18N.setLang("en"); const v = k(); I18N.setLang(l); return v; };      // the public list is kept in English
+    const bad = (r.connections || []).filter((c) => c.level === "bad" || c.level === "warn" || c.level === "unknown").slice(0, 8).map((c) => "- " + String(c.address).replace(/http/gi, "hxxp").replace(/\./g, "[.]"));
+    const found = en(() => [I18N.whatItIs(t), ...(t.does_codes || []).map(([c, e]) => "- " + I18N.behavior(c, e)), ...(bad.length ? ["", "Addresses (made unclickable):", ...bad] : [])].join("\n")).slice(0, 1800);
+    $("sharewhat").textContent = `SHA-256: ${r.sha256}\nResult: ${r.verdict}, score ${r.score}/100\nType: ${r.label}\n\n${found}`;
+    $("sharelink").href = "https://github.com/Ishino-bop/Malpeel/issues/new?" + new URLSearchParams({ template: "threat-report.yml", title: `Threat report: ${r.sha256.slice(0, 16)}`, sha: r.sha256, verdict: `${r.verdict}, score ${r.score}/100, ${r.label}`, found });
   } else $("report-malware").hidden = true;
   $("virtualnone").hidden = !(r.virtual && !r.virtual.length); if (r.virtual) $("virtual").hidden = false;
   if (/Linux|Mac/.test(r.label)) v.append(el("p", "malpeel's VM runs Windows programs only. This one was read line by line, not run."));
