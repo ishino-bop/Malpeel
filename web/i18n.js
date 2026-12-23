@@ -43,6 +43,7 @@ const CAT = {
     b_backdoor: "Opens a back door and waits for a remote connection",
     b_read_private: "Reads private data it has no reason to touch",
     b_hard_remove: "Makes itself hard to remove",
+    b_clickfix: "Secretly copies a command for you to paste, a trick known as ClickFix", b_download: "Downloads and saves another file", b_wallet: "Goes after crypto wallets",
     // advice
     adv_never: "If you never ran it",
     adv_ran: "If you ran it",
@@ -107,6 +108,7 @@ const CAT = {
     b_backdoor: "Abre una puerta trasera y espera una conexión remota",
     b_read_private: "Lee datos privados que no tiene por qué tocar",
     b_hard_remove: "Se hace difícil de eliminar",
+    b_clickfix: "Copia en secreto un comando para que lo pegues, un truco conocido como ClickFix", b_download: "Descarga y guarda otro archivo", b_wallet: "Busca billeteras de criptomonedas",
     adv_never: "Si nunca lo ejecutaste",
     adv_ran: "Si lo ejecutaste",
     adv_before: "Antes de ejecutarlo",
@@ -169,6 +171,7 @@ const CAT = {
     b_backdoor: "Ouvre une porte dérobée et attend une connexion à distance",
     b_read_private: "Lit des données privées qu'il n'a aucune raison de toucher",
     b_hard_remove: "Se rend difficile à supprimer",
+    b_clickfix: "Copie en secret une commande à coller, une ruse appelée ClickFix", b_download: "Télécharge et enregistre un autre fichier", b_wallet: "Cherche les portefeuilles de cryptomonnaie",
     adv_never: "Si vous ne l'avez jamais exécuté",
     adv_ran: "Si vous l'avez exécuté",
     adv_before: "Avant de l'exécuter",
@@ -215,13 +218,15 @@ function t(key) { return (CAT[LANG] && CAT[LANG][key]) ?? CAT.en[key] ?? key; }
 
 // Reassemble the "what it is" sentence in the chosen language.
 function whatItIs(tldr) {
-  const base = t("base_" + (tldr.what_base || "other"));
+  const label = tldr.what_label || "", other = !tldr.what_base || tldr.what_base === "other";
+  const base = other && label && LANG === "en" ? label[0].toUpperCase() + label.slice(1) : t("base_" + (tldr.what_base || "other"));
   const traits = (tldr.what_traits || []).map((x) => t("trait_" + x)).filter(Boolean);
   if (!traits.length) return base + (tldr.packed ? t("base_only_packed") : "");
   const joined = traits.length === 1 ? traits[0] : traits.slice(0, -1).join(", ") + " " + t("and") + " " + traits.at(-1);
   return `${base} ${t("that")} ${joined}${tldr.packed ? "; " + t("packed") : ""}`;
 }
 function behavior(code, extra) {
+  if (code === "raw") return extra;
   const base = t("b_" + code);
   return extra ? `${base}: ${extra}` : base;
 }

@@ -292,6 +292,9 @@ BEHAVIORS = {
     "backdoor": "Opens a back door and waits for a remote connection",
     "read_private": "Reads private data it has no reason to touch",
     "hard_remove": "Makes itself hard to remove",
+    "clickfix": "Secretly copies a command for you to paste, a trick known as ClickFix",
+    "download": "Downloads and saves another file",
+    "wallet": "Goes after crypto wallets",
 }
 def defang(s):
     return str(s).replace("http", "hxxp").replace("://", ":/\u200b/").replace(".", "[.]", 2)
@@ -302,7 +305,7 @@ def _plain_behaviors(r):
     out, seen = [], set()
     def add(code, extra=""):
         if code not in seen and len(out) < 7:
-            seen.add(code); out.append((code, BEHAVIORS.get(code, code), extra))
+            seen.add(code); out.append(("raw" if code.startswith("raw:") else code, extra if code.startswith("raw:") else BEHAVIORS.get(code, code), extra))
     for x in r.get("virtual", []):
         if x["level"] in ("bad", "warn"):
             d, k = x["detail"], x["kind"]
@@ -314,9 +317,16 @@ def _plain_behaviors(r):
             elif k in ("registry", "startup"): add("persist")
             elif k == "calls" and "nother program" in d: add("inject")
             elif k == "listens": add("backdoor")
+            elif k == "clipboard": add("clickfix")
+            elif k == "download": add("download")
+            elif k == "wallet": add("wallet")
+            elif x["level"] == "bad" and k not in ("calls", "reads", "patches"): add("raw:" + k, f"{x['what']}: {defang(d[:60])}")
     names = " ".join(f.get("name", "") for f in r.get("abilities", [])).lower()
     if "steal" in names or "credential" in names or "dpapi" in names: add("read_private")
     if "persist" in str({f.get("group", "") for f in r.get("abilities", [])}).lower(): add("hard_remove")
+    if not out:                                   # nothing above fits: say the main reasons in malpeel's own words
+        for n, w in enumerate(r["why"][:3]):
+            add(f"raw:why{n}", re.sub(r"^(On the VM it|In the virtual run it|Text suggests:)\s*", "", w["reason"])[:110].capitalize())
     return out
 
 def _what_it_is(r):
