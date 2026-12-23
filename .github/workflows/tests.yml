@@ -17,3 +17,21 @@ jobs:
       - name: Get the real threat lists, so the tests cover them too
         run: mkdir -p threats && python tools/update_db.py threats/db.json && ls -la threats && test -s threats/rules.json && test -s threats/sigma.json && test -s threats/network.json
       - run: pytest -q
+  browsers:
+    name: page in ${{ matrix.engine }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {engine: [chromium, firefox, webkit]}      # webkit is the engine Safari and every iPhone browser use
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: {node-version: 24, package-manager-cache: false}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q 7zip gcc-mingw-w64-x86-64
+      - run: pip install -q -r requirements.txt pytest playwright==1.63.0 && python -m playwright install --with-deps ${{ matrix.engine }}
+      - run: mkdir -p site && python tools/update_db.py site/db.json && tools/build_site.sh
+      - run: python tests/browser_check.py ${{ matrix.engine }}

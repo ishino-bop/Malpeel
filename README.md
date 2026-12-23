@@ -41,6 +41,7 @@ Nothing you scan runs directly on your computer. Windows programs, web pages and
 - **Scripts:** PowerShell, batch, VBScript, JavaScript, shell, Python, AppleScript and more, with common scrambling undone
 - **Documents:** Office files and macros, RTF, PDF, shortcuts, web pages
 - **Apps:** Android apps, browser extensions, Electron apps, programs packed with PyInstaller, NSIS installers
+- **Files hidden in other files:** a picture that is also a web page, zip or disk image, programs stuck after a picture, song or video, and programs stored in the pixels. Only simple pixel hiding is found
 - **Archives:** zip, 7z, RAR, ISO, DMG, MSI, CAB, tar, deb, rpm and more, including ones locked with `infected` or `2026`
 
 ## Engines working together
@@ -238,6 +239,10 @@ Full texts and links are in [`web/licenses`](web/licenses/THIRD-PARTY.txt) and s
 - **The engines stay separate.** Ghidra and Unicorn are separate engines in separate files. Neither is built into the other. They ship together with malpeel, each under its own license.
 - **One change to Unicorn.js.** `tools/build_site.sh` adds one line so its memory can be read quickly, and exports it as a module. The script is the full record of the change. Source: https://github.com/AlexAltea/unicorn.js
 - **Open question.** The FSF considers Apache-2.0 and GPL version 2 incompatible within a single program. This project treats the engines as separate programs shipped side by side. That is our reading, not legal advice.
+
+## Older versions
+
+Each big milestone keeps a numbered copy of the version before it. See [HISTORY.md](HISTORY.md).
 
 ## Credits
 

@@ -413,8 +413,10 @@ def analyze(data, name, depth=0):
         pass
     look = formats.look(data, name, r["real_type"])
     r["real_type"], r["label"], r["facts"] = look["kind"], look["label"], look["facts"]
-    if depth and name.startswith("Data after that program") and r["real_type"] == "text":
+    if depth and name.startswith("Data after ") and r["real_type"] == "text":
         r["real_type"], r["label"] = "unknown", "hidden data"      # text someone hid counts in full
+    if len(data) < 130 and data.startswith(b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"):
+        r["label"] = "the standard antivirus test file (EICAR). It is harmless and only checks that a scanner works. This one does"
     for f in look["flags"]:
         add(*f)
     if look.get("source"):
@@ -652,6 +654,8 @@ def analyze(data, name, depth=0):
         worst = max(r["layers"], key=lambda x: x["score"], default=None)
         if worst and worst["score"] >= 60:
             add(worst["score"], f"A hidden layer is {worst['verdict'].lower()}: {worst['how']}", "hidden")
+        elif worst and worst["score"] >= 30 and "hidden in the " in worst["how"]:
+            add(30, f"What is hidden inside looks bad too: {worst['how']}", "hidden")
 
     missed = list(look.get("missed", []))                 # what this scan could not open. Never call a file clean while hiding this
     if r["real_type"] in ZIPS or r["real_type"] in formats.ARCHIVES:

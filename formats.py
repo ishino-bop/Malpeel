@@ -920,9 +920,16 @@ def look_email(data, out):
 
 
 def look(data, name, kind):
-    kind = identify(data, name, kind)
+    import hide
+    kind = "unknown" if hide.GIFJS.match(data) else identify(data, name, kind)
+    if kind in ("dmg", "iso") and hide.media(data): kind = "unknown"          # it starts as a picture, so it is one, and more
     out = {"kind": kind, "label": LABEL.get(kind, f"a {kind} file"), "facts": [], "flags": [], "layers": [], "text": [], "missed": [], "size": len(data)}
     try:
+        if kind in ("png", "jpeg", "pdf", "unknown"):
+            extra, flags, outer = hide.find(data, kind)
+            out["layers"] += extra
+            out["flags"] += flags
+            if outer and kind == "unknown": out["label"] = f"a {outer}"
         if kind in ("elf", "macho"):
             look_native(data, kind, out)
             for n, b in pyinstaller(data):
