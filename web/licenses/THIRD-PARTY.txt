@@ -7,6 +7,7 @@ YARA-X (VirusTotal)                     BSD-3-Clause, https://github.com/VirusTo
 Signature-Base (Florian Roth and others) Detection Rule License 1.1, see DETECTION-RULE-LICENSE, https://github.com/Neo23x0/signature-base
 capa rules (Mandiant and others)        Apache License 2.0, https://github.com/mandiant/capa-rules
 Sigma rules (SigmaHQ and contributors)  Detection Rule License 1.1, https://github.com/SigmaHQ/sigma (each match names its author)
+Emerging Threats Open network rules     BSD 3-Clause (older ones GPL-2.0), https://rules.emergingthreats.net, see EMERGING-THREATS-LICENSE.txt
 TLSH algorithm (Trend Micro)            Apache License 2.0 or BSD 3-Clause, https://github.com/trendmicro/tlsh (written anew for malpeel)
 ESET Research indicators                BSD-2-Clause, https://github.com/eset/malware-ioc, Copyright (c) 2014-2018 ESET spol. s r.o.
 Cisco Talos indicators                  CC0 1.0, https://github.com/Cisco-Talos/IOCs

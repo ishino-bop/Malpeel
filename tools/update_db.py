@@ -13,7 +13,7 @@ Also packs Signature-Base's YARA rules into rules.json beside the output, leavin
 
 Usage: update_db.py OUTPUT.json [PREVIOUS.json]
 """
-import csv, datetime, io, json, os, re, sys, urllib.request, zipfile
+import csv, datetime, io, json, os, re, sys, urllib.request, zipfile, tarfile
 
 SB = "https://raw.githubusercontent.com/Neo23x0/signature-base/master/iocs/"
 SB_ZIP = "https://codeload.github.com/Neo23x0/signature-base/zip/refs/heads/master"
@@ -153,6 +153,7 @@ def parse_addresses(text):
     return out
 
 
+NETWORK = "https://rules.emergingthreats.net/open/suricata-7.0.3/emerging.rules.tar.gz"      # Emerging Threats Open. Rules 2000000 to 2799999 are BSD, the few older ones GPLv2
 SIGMA_ZIP = "https://codeload.github.com/SigmaHQ/sigma/zip/refs/heads/master"
 SIGMA_KINDS = {"process_creation", "registry_set", "registry_event", "registry_add", "file_event", "ps_script", "dns_query", "network_connection"}
 
@@ -272,6 +273,28 @@ def main():
                 print("MalwareBazaar's list was empty or in a new format.")
         except Exception as e:                # never print the URL: it holds the key
             print(f"MalwareBazaar download failed: {type(e).__name__}")
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        import network
+        with urllib.request.urlopen(NETWORK, timeout=180) as r:
+            blob = r.read(80_000_000)
+        lines = []
+        with tarfile.open(fileobj=io.BytesIO(blob)) as t:
+            for m in t:
+                if m.isfile() and m.name.endswith(".rules") and m.size < 60_000_000: lines.append(t.extractfile(m).read().decode("utf-8", "replace"))
+        packed, hosts, seen = network.pack("\n".join(lines))
+        packed, slow = network.steady(packed)
+        print(f"{len(slow)} network rules left out because odd input makes them slow")
+        shared = lambda h: h.removeprefix("www.") in MAIL or h in popular or h.removeprefix("www.") in popular or bool(SHARED.search(h))
+        hosts = {h: v for h, v in hosts.items() if not shared(h)}
+        if len(packed) + len(hosts) > 5000:
+            with open(os.path.join(os.path.dirname(out) or ".", "network.json"), "w") as f:
+                json.dump({"source": "Emerging Threats Open rules by Proofpoint and contributors, https://rules.emergingthreats.net, BSD License (older ones GPLv2)", "rules": packed, "hosts": hosts}, f, separators=(",", ":"))
+            for h, v in hosts.items():
+                if v[2] == "high": addresses.setdefault(h, tidy(v[0]) + " (Emerging Threats)")
+        print(f"{len(packed):,} network rules and {len(hosts):,} addresses from Emerging Threats, out of {seen:,}")
+    except (OSError, tarfile.TarError, ImportError) as e:
+        print(f"Network rules not refreshed: {type(e).__name__}")
     db = build(old if key else {}, hashes, addresses, bazaar, datetime.datetime.now(datetime.timezone.utc))
     db["labs"] = lab_info
     if near:

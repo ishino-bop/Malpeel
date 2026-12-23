@@ -39,7 +39,7 @@ jobs:
           pip install -q --require-hashes -r tools/update-requirements.txt
           mkdir -p site
           curl -sf "$SITE/db.json" -o prev.json || true
-          for f in rules abilities sigma; do curl -sf "$SITE/$f.json" -o "site/$f.json" || rm -f "site/$f.json"; done
+          for f in rules abilities sigma network; do curl -sf "$SITE/$f.json" -o "site/$f.json" || rm -f "site/$f.json"; done
           python3 tools/update_db.py site/db.json prev.json || { [ -s prev.json ] && cp prev.json site/db.json; } || true
       - run: tools/build_site.sh
       - name: Check the live site for tampering

@@ -51,6 +51,7 @@ Nothing you scan runs directly on your computer. Windows programs, web pages and
 | YARA-X (VirusTotal) | About 7,700 expert rules from Signature-Base, Sekoia.io, ReversingLabs, ESET and Zscaler |
 | Research labs | Fingerprints and attack servers from ESET, Cisco Talos, Volexity and Zscaler ThreatLabz |
 | Sigma rules (SigmaHQ) | About 2,100 open behavior rules, the same project VirusTotal runs. Matched against what a file did on the VM and the commands in scripts |
+| Network attack rules (Emerging Threats) | Open rules in Suricata's format, matched against the web requests a file made on the VM. Read by malpeel's own small reader, not Suricata itself. Rules that need a server's answer or several packets are left out |
 | TLSH and imphash | Finds near-copies of recent malware. Needs the MalwareBazaar list (see Threat list) |
 | capa rules (Mandiant) | What the code can do, about 1,000 rules. Finds fewer than capa itself, but nothing extra in comparisons |
 | LOLDrivers | Drivers attackers abuse to switch off security software |
@@ -75,7 +76,7 @@ Nothing you scan runs directly on your computer. Windows programs, web pages and
 | YARA and Sigma rules | Yes, 7,800 and 2,100 open rules |
 | Sandbox behavior | Our own VM, Windows programs and scripts only |
 | 70+ company antivirus engines | No. Their makers don't allow it. ClamAV works on the command line |
-| Network rules (Snort, Suricata) | Not yet |
+| Network rules (Snort, Suricata) | Partly. Emerging Threats Open rules on what a file sends. No Snort rules, and no rules about a server's answer |
 | Known good files (NSRL), votes, comments, how often a file was seen | No. These need VirusTotal's or NIST's servers. The page links to VirusTotal |
 
 ## Line-by-line code check
@@ -222,6 +223,7 @@ malpeel uses other people's work, and each part **keeps its own license**. malpe
 | | 7-Zip (7z-wasm) | LGPL, with the unRAR restriction |
 | | dncil, capa rules, LOLDrivers | Apache-2.0 |
 | | Sigma rules (SigmaHQ) | Detection Rule License 1.1 |
+| | Emerging Threats Open rules | BSD-3-Clause, older ones GPL-2.0 |
 | | Signature-Base and Sekoia.io rules | Detection Rule License 1.1 |
 | | ESET and Volexity data | BSD-2-Clause |
 | | ReversingLabs and Zscaler data | MIT |
@@ -239,7 +241,7 @@ Full texts and links are in [`web/licenses`](web/licenses/THIRD-PARTY.txt) and s
 
 ## Credits
 
-Ghidra's decompiler engine (NSA, Apache 2.0), its browser build by Maurice Lam (Apache 2.0),
+Network rules by Emerging Threats (Proofpoint) and contributors (BSD). Ghidra's decompiler engine (NSA, Apache 2.0), its browser build by Maurice Lam (Apache 2.0),
 7-Zip by Igor Pavlov and its browser build 7z-wasm (LGPL with the unRAR restriction),
 Signature-Base by Florian Roth and contributors (Detection Rule License 1.1), YARA-X by VirusTotal (BSD-3-Clause),
 capa rules by Mandiant and LOLDrivers by magicsword.io (both Apache 2.0),

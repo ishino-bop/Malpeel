@@ -83,7 +83,7 @@ TEXT = [
 ]
 SOFT = {"packing", "abilities", "structure"}
 WEAK = ("hidden PowerShell", "scheduled task or autorun", "virtual machine checks", "startup entry on Linux or Mac", "server and cloud keys", "removes the Mac download warning", "wipes disks or logs", "AMSI tampering target", "downloads and runs a script")      # admin tools say these too
-CHECKS = [("hash", "Known malware hash"), ("family", "Malware family markers"), ("rules", "Expert detection rules"), ("sigma", "Behavior rules"), ("similar", "Near-copy of known malware"), ("clam", "ClamAV antivirus"), ("servers", "Known attack servers"), ("disguise", "Disguised as something else"),
+CHECKS = [("hash", "Known malware hash"), ("family", "Malware family markers"), ("rules", "Expert detection rules"), ("sigma", "Behavior rules"), ("network", "Network attack rules"), ("similar", "Near-copy of known malware"), ("clam", "ClamAV antivirus"), ("servers", "Known attack servers"), ("disguise", "Disguised as something else"),
           ("driver", "Drivers attackers abuse"), ("abilities", "Risky abilities"), ("text", "Suspicious text"), ("packing", "Packed or encrypted parts"),
           ("script", "Script behavior"), ("document", "Document tricks"), ("virtual", "Virtual run"), ("app", "App permissions"), ("email", "Email tricks"),
           ("hidden", "Programs hidden inside"), ("structure", "Program structure"), ("cert", "Signature"), ("archive", "Files inside the archive")]
@@ -266,7 +266,7 @@ def check_list(r, exact):
     exe, zipped = k in PROGRAMS, "contents" in r
     applies = {"abilities": exe, "packing": exe, "hidden": k == "exe" or bool(r["layers"]), "structure": k not in ("text", "script"),
                "script": k == "script", "document": k in ("office", "ole", "rtf", "pdf", "lnk", "html"), "email": k == "email", "virtual": "virtual" in r, "app": k in ("apk", "extension", "crx"), "rules": engines.RULES is not None, "sigma": bool(r.get("sigma")) or "virtual" in r or k == "script", "similar": bool(DB.get("similar") or DB.get("imphash")) and exe, "clam": r.get("clamav") is not None,
-               "cert": bool((r.get("pe") or {}).get("has_signature_block")) or "signed_by" in r, "driver": k == "exe" and bool(DB["hashes"]), "archive": zipped, "text": "iocs" in r, "servers": "iocs" in r and bool(DB["addresses"])}
+               "cert": bool((r.get("pe") or {}).get("has_signature_block")) or "signed_by" in r, "network": bool(r.get("requests")) and "network" in r, "driver": k == "exe" and bool(DB["hashes"]), "archive": zipped, "text": "iocs" in r, "servers": "iocs" in r and bool(DB["addresses"])}
     out = []
     for key, name in CHECKS:
         hits = [w for w in r["why"] if w["check"] == key]
@@ -287,6 +287,7 @@ def check_list(r, exact):
 ENGINES = [("list", "Fingerprint lists", "Known malware files and abused drivers, from public research labs", ("hash", "driver")),
            ("yara", "YARA-X", "Expert detection rules, on VirusTotal's own open-source engine", ("rules",)),
            ("sigma", "Sigma", "Behavior rules by the SigmaHQ project, matched against what it did and the commands in it", ("sigma",)),
+           ("network", "Suricata rules", "Network attack rules by Emerging Threats, matched against what it sent on the VM", ("network",)),
            ("similar", "TLSH and imphash", "Is it a near-copy of recent malware?", ("similar",)),
            ("family", "malpeel families", "Marks that belong to certain malware families", ("family",)),
            ("servers", "Attack server list", "Addresses that criminals are known to use", ("servers",)),
@@ -315,6 +316,9 @@ def engine_list(r):
         elif key == "sigma":
             import sigma
             mine = [x for x in parts if "virtual" in x or x["real_type"] == "script"] if sigma.RULES else []
+        elif key == "network":
+            import network
+            mine = [x for x in parts if x.get("requests")] if network.RULES else []
         elif key == "similar":
             mine = [x for x in parts if x.get("tlsh")] if DB.get("similar") or DB.get("imphash") else []
         elif key == "clam":
@@ -615,7 +619,7 @@ def analyze(data, name, depth=0):
     r["why"], r["score"] = why, score                 # what is known so far decides whether unlocking is worth the time
     if depth < 2 and unlock.ENABLED and unlock.RUN and (seconds := unlock.time_for(r, data, depth)):
         u = unlock.RUN(data, name, seconds)
-        r["unlock"] = {"unlocked": u["unlocked"], "calls": u["calls"], "why": clean(u["why"]), "breach": u.get("breach", ""), "files": [[clean(k), n] for k, n in u.get("files", [])], "calllog": [[clean(d), c] for d, c in u.get("calllog", [])]}
+        r["unlock"] = {"requests": u.get("requests", []), "unlocked": u["unlocked"], "calls": u["calls"], "why": clean(u["why"]), "breach": u.get("breach", ""), "files": [[clean(k), n] for k, n in u.get("files", [])], "calllog": [[clean(d), c] for d, c in u.get("calllog", [])]}
         if u["calls"] > 2 or u["unlocked"]:
             rows, flags, contacts = virtual.judge_program([[k, clean(d)] for k, d in u["events"]], DB["addresses"])
             r["virtual"] = rows
@@ -722,6 +726,18 @@ def analyze(data, name, depth=0):
             worth = lambda h: {"critical": 50, "high": 35, "medium": 8}[h["level"]] if h["sure"] else {"critical": 40, "high": 20, "medium": 5}[h["level"]]
             L = sorted(map(worth, r["sigma"]), reverse=True)
             add(min(60, L[0] + sum(x // 3 for x in L[1:4])), "Behavior rules: " + "; ".join(h["title"] for h in r["sigma"][:3]), "sigma")
+    import network
+    r["requests"] = [{k: clean(str(v)) for k, v in q.items()} for q in (r.get("unlock") or {}).get("requests", [])] or network.from_rows(r.get("virtual", []))
+    if network.RULES and r["requests"]:
+        try:
+            r["network"] = [{k: clean(v) if isinstance(v, str) else v for k, v in h.items()} for h in network.find(r["requests"])]
+        except Exception as e:                       # a rule must never cost the whole scan
+            r["network"] = []
+            missed.append(["long", name, 0])
+            r["notes"].append(f"Network rules could not finish: {clean(str(e))[:80]}")
+        if r["network"]:
+            L = sorted((45 if h["level"] == "high" else 8 for h in r["network"]), reverse=True)
+            add(min(60, L[0] + sum(x // 3 for x in L[1:4])), "Network attack rules: " + "; ".join(h["title"] for h in r["network"][:3]), "network")
     for x in r["layers"] + r.get("contents", []):
         missed += x.get("missed", [])
         if x.get("vmkill") and not r.get("vmkill"):
@@ -798,6 +814,8 @@ def to_text(r, indent=0):
     for m in r["family_matches"]:
         L += ["", f"FAMILY: {m['family']} ({m['strength']} match)", f"  {m['about']}"] + [f"  - {p}" for p in m["proof"]]
     ran = [c for c in r["checks"] if c["state"] != "skipped"]
+    if indent == 0 and (S := [h for x in everything(r) for h in x.get("network", [])]):
+        L += ["", "Network attack rules that matched (Emerging Threats):"] + [f"  {h['level']:<9}{h['title']}  [rule {h['id']}]\n           saw: {defang(h['saw'])[:140]}" for h in S[:15]]
     if indent == 0 and (S := [h for x in everything(r) for h in x.get("sigma", [])]):
         L += ["", "Behavior rules that matched (Sigma):"] + [f"  {h['level']:<9}{h['title']}  [{h['author'][:50]}]" + (f"\n           saw: {defang(h['saw'])[:120]}" if h["saw"] != "script text" else "") for h in S[:15]]
     if r.get("engines"):

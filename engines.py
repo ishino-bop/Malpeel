@@ -36,6 +36,9 @@ def load(folder):
     if (folder / "sigma.json").exists():
         import sigma
         ready.append(f"{sigma.load(folder / 'sigma.json'):,} Sigma rules")
+    if (folder / "network.json").exists():
+        import network
+        ready.append(f"{network.load(folder / 'network.json'):,} network rules")
     if (folder / "rules.json").exists():
         try:
             import yara_x

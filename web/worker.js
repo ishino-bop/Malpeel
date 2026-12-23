@@ -238,6 +238,8 @@ async function start() {
     if (ab.ok) py.FS.writeFile("/abilities.json", await ab.text());
     const sg = await load("sigma.json");
     if (sg.ok) py.FS.writeFile("/sigma.json", await sg.text());
+    const nw = await load("network.json");
+    if (nw.ok) py.FS.writeFile("/network.json", await nw.text());
   } catch {}
   await py.runPythonAsync(`
 import sys, types, json
@@ -252,7 +254,7 @@ class Cs:
         return json.loads(_capjs.run(to_js(data), self.cpu, addr)) if data else []
 c.Cs = Cs
 sys.modules["capstone"] = c
-import malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, _ghidrajs, _sevenjs, _yarajs, _vmjs, _chipjs, _tlshjs, _ssdeepjs, virtual, unlock, sigma, similar, lab, details, hashlib, os
+import malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, _ghidrajs, _sevenjs, _yarajs, _vmjs, _chipjs, _tlshjs, _ssdeepjs, virtual, unlock, sigma, network, similar, lab, details, hashlib, os
 def seven(data, extra=()):
     r = _sevenjs.run(to_js(data), to_js(list(extra)))
     return [] if isinstance(r, str) else [(x[0], x[1], x[2]) if len(x) == 3 else (x[0], x[1].to_bytes()) for x in r]
@@ -270,6 +272,9 @@ if os.path.exists("/abilities.json"):
 if os.path.exists("/sigma.json"):
     try: sigma.load("/sigma.json")
     except (ValueError, KeyError): pass
+if os.path.exists("/network.json"):
+    try: network.load("/network.json")
+    except (ValueError, KeyError): pass
 similar.RUN = lambda data: _tlshjs.run(to_js(data))
 details.RUN = lambda data: _ssdeepjs.run(to_js(data))
 _machine = unlock.in_page(_chipjs.run, to_js)
@@ -278,7 +283,7 @@ def _unlock(data, name, seconds):
     try: return _machine(data, name, seconds)
     finally: _chipjs.on(False)
 unlock.RUN = _unlock
-_MODS = (malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, virtual, unlock, sigma, similar, lab, details)
+_MODS = (malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, virtual, unlock, sigma, network, similar, lab, details)
 def self_check():          # the code in memory and on the virtual disk, boiled down to one number
     h = hashlib.sha256()
     for m in _MODS:

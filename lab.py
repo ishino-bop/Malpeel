@@ -221,6 +221,10 @@ def build(r):
             if q: add(q, f["name"][:1].upper() + f["name"][1:], f"at {f['where'][0]}" if f.get("where") else "", "code", "info", src)
         for y in x.get("rules", []): add("rules", y["rule"], y["about"], "rule", "bad", src)
         for y in x.get("sigma", []): add("rules", y["title"], "Behavior rule by " + y["author"], "rule", "bad" if y["level"] in ("critical", "high") else "warn", src)
+        for y in x.get("network", []): add("rules", y["title"], "Network rule %d by Emerging Threats, matched on %s" % (y["id"], y["saw"].replace("http", "hxxp").replace(".", "[.]")), "rule", "bad" if y["level"] == "high" else "warn", src)
+        for q in x.get("requests", []):
+            if q.get("agent"): add("ports", "Calls itself (browser name)", q["agent"], "seen", "info", src)
+            if q.get("method"): add("ports", f"Web request ({q['method']})", q["url"].replace("http", "hxxp").replace(".", "[.]"), "seen", "info", src)
         for w in x["why"]:
             if w["check"] in ("disguise", "document", "email"): add("entry", w["reason"], "", "file", "warn", src)
             elif w["check"] == "packing": add("hides", w["reason"], "", "file", "warn", src)

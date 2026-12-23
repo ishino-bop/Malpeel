@@ -116,6 +116,7 @@ class Machine:
         self.prot, self.flips, self.dirty, self.ran, self.zero = {}, {}, set(), set(), 0
         self.events, self.files, self.blobs, self.dumps, self.wave, self.why, self.threads, self.err = [], {}, [], [], 0, "", [], 0
         self.calllog = []
+        self.web = []
         self.handles, self.tls, self.names, self.counts, self.vars = 0x100, {}, {}, {}, {}
         self.stub, self.mods, self.bymod = {}, {}, {}
         self.where = {}
@@ -947,7 +948,7 @@ class Machine:
             for x in programs(self.get(start, size)):
                 give("Program unlocked in memory.exe", x)
         unlocked = bool(out) and (len(self.dirty) >= 2 or bool(self.blobs))
-        return {"unlocked": unlocked, "layers": out, "events": self.events, "calls": self.calls, "why": self.why or "it finished", "early": self.early(), "absent": self.absent[:12], "files": [[k[:200], len(v)] for k, v in self.files.items()][:60], "calllog": [[d, c] for d, c in self.calllog],
+        return {"unlocked": unlocked, "layers": out, "events": self.events, "calls": self.calls, "why": self.why or "it finished", "early": self.early(), "absent": self.absent[:12], "files": [[k[:200], len(v)] for k, v in self.files.items()][:60], "calllog": [[d, c] for d, c in self.calllog], "requests": self.web[:200],
                 "top": sorted(self.counts.items(), key=lambda x: -x[1])[:12]}
 
     def slots(self, mem, rva0=0):
@@ -1374,34 +1375,57 @@ class Windows:
     def x_DeleteFile(m, a, T, w): m.log("deletes", T(0)); return 1          # kept in the sealed folder, so it still gets scanned
     def sends(m, b, how):
         if b: m.log("sends", f"{len(b):,} bytes {how}: " + "".join(chr(c) if 32 <= c < 127 else "." for c in b[:160])); m.keep("Data it tried to send", b) if len(b) > 256 else None
-    def x_send(m, a, T, w): Windows.sends(m, m.get(a(1), min(a(2), 1 << 20)), "to the server"); return a(2)
+    # Whole web requests, put together from the calls that make them, so network rules can look at them. None is ever sent.
+    def ask(m, url, method="", agent="", headers="", body=b""):
+        q = {"url": url[:2000], "method": method, "agent": agent[:400], "headers": headers[:4000], "body": body[:4096].decode("latin-1")}
+        if q not in m.web and len(m.web) < 200: m.web.append(q)
+    def raw(m, s, b):
+        """A web request written by hand into a plain connection."""
+        to = m.vars.get(("to", s))
+        if to and (h := re.match(rb"([A-Z]{3,10}) (\S{1,2000}) HTTP/1\.[01]\r?\n(.*?)(?:\r?\n\r?\n(.*)|$)", b, re.S)):
+            head = h[3].decode("latin-1"); host = re.search(r"(?im)^Host:\s*(\S+)", head)
+            Windows.ask(m, h[2].decode("latin-1") if h[2].startswith(b"http") else f"http://{host[1] if host else to}{h[2].decode('latin-1')}", h[1].decode(), "", head, h[4] or b"")
+    def x_InternetOpen(m, a, T, w): m.handles += 4; m.vars[("agent", m.handles)] = T(0); return m.handles
+    def x_WinHttpOpen(m, a, T, w): m.handles += 4; m.vars[("agent", m.handles)] = m.text(a(0), True) if a(0) else ""; return m.handles
+    def joined(m, up, host, port): m.handles += 4; m.vars[("site", m.handles)] = (m.vars.get(("agent", up), ""), host, port); return m.handles
+    def wanted(m, up, verb, path, safe):
+        agent, host, port = m.vars.get(("site", up), ("", "", 0)); m.handles += 4
+        usual = 443 if safe else 80
+        if host: m.vars[("ask", m.handles)] = (f"http{'s' if safe else ''}://{host}{'' if port in (0, usual) else f':{port}'}{path if path.startswith('/') else '/' + path}", verb or "GET", agent)
+        return m.handles
+    def fired(m, h, headers, body):
+        if (q := m.vars.get(("ask", h))): Windows.ask(m, q[0], q[1], q[2], m.vars.get(("more", h), "") + headers, body)
+    def x_HttpAddRequestHeaders(m, a, T, w): m.vars[("more", a(0))] = (m.vars.get(("more", a(0)), "") + T(1).rstrip("\r\n") + "\r\n")[:4000]; return 1
+    def x_WinHttpAddRequestHeaders(m, a, T, w): m.vars[("more", a(0))] = (m.vars.get(("more", a(0)), "") + m.text(a(1), True).rstrip("\r\n") + "\r\n")[:4000]; return 1
+    def x_send(m, a, T, w): b = m.get(a(1), min(a(2), 1 << 20)); Windows.raw(m, a(0), b); Windows.sends(m, b, "to the server"); return a(2)
     def x_WSASend(m, a, T, w):
         b = b"".join(m.get(m.rptr(a(1) + 2 * m.P * i + m.P), min(int.from_bytes(m.get(a(1) + 2 * m.P * i, 4), "little"), 1 << 20)) for i in range(min(a(2), 8)))
-        Windows.sends(m, b, "to the server"); m.put_guarded(a(3), struct.pack("<I", len(b))) if a(3) > 0xFFFF else None; return 0
+        Windows.raw(m, a(0), b); Windows.sends(m, b, "to the server"); m.put_guarded(a(3), struct.pack("<I", len(b))) if a(3) > 0xFFFF else None; return 0
     def x_recv(m, a, T, w): return 0                                      # the pretend server hangs up politely
     def x_InternetReadFile(m, a, T, w): m.put_guarded(a(3), bytes(4)) if a(3) > 0xFFFF else None; return 1
     x_WinHttpReadData = x_InternetReadFile
     def x_InternetWriteFile(m, a, T, w): Windows.sends(m, m.get(a(1), min(a(2), 1 << 20)), "to the server"); m.put_guarded(a(3), struct.pack("<I", a(2))) if a(3) > 0xFFFF else None; return 1
     x_WinHttpWriteData = x_InternetWriteFile
-    def x_WinHttpSendRequest(m, a, T, w): Windows.sends(m, m.get(a(3), min(a(4), 1 << 20)) if a(3) else b"", "in a web request"); return 1
+    def x_WinHttpSendRequest(m, a, T, w): b = m.get(a(3), min(a(4), 1 << 20)) if a(3) else b""; Windows.fired(m, a(0), m.text(a(1), True, 4000) if a(1) else "", b); Windows.sends(m, b, "in a web request"); return 1
     def x_CreateDirectory(m, a, T, w): m.log("file", T(0)); return 1
     def x_GetFileAttributes(m, a, T, w): return 0x20 if m.name.lower() in T(0).lower() else 0x10 if re.fullmatch(r"(?i)[a-z]:\\(?:windows|users|programdata)?[^.]*", T(0)) else -1
-    def x_URLDownloadToFile(m, a, T, w): m.log("connect", "GET " + T(1)); m.log("file", T(2)); return 0
-    def x_InternetOpenUrl(m, a, T, w): m.log("connect", "GET " + T(1)); m.handles += 4; return m.handles
-    def x_InternetConnect(m, a, T, w): m.log("connect", f"TCP tcp://{T(1)}:{a(2) & 0xFFFF}"); m.handles += 4; return m.handles
-    def x_WinHttpConnect(m, a, T, w): m.log("connect", f"TCP tcp://{m.text(a(1), True)}:{a(2) & 0xFFFF}"); m.handles += 4; return m.handles
-    def x_HttpOpenRequest(m, a, T, w): m.log("calls", f"Asks the server for {T(2)}"); m.handles += 4; return m.handles
-    def x_WinHttpOpenRequest(m, a, T, w): m.log("calls", f"Asks the server for {m.text(a(2), True)}"); m.handles += 4; return m.handles
-    def x_HttpSendRequest(m, a, T, w): Windows.sends(m, m.get(a(3), min(a(4), 1 << 20)) if a(3) else b"", "in a web request"); return 1
+    def x_URLDownloadToFile(m, a, T, w): m.log("connect", "GET " + T(1)); Windows.ask(m, T(1), "GET"); m.log("file", T(2)); return 0
+    def x_InternetOpenUrl(m, a, T, w): m.log("connect", "GET " + T(1)); Windows.ask(m, T(1), "GET", m.vars.get(("agent", a(0)), ""), T(2) if a(2) else ""); m.handles += 4; return m.handles
+    def x_InternetConnect(m, a, T, w): m.log("connect", f"TCP tcp://{T(1)}:{a(2) & 0xFFFF}"); return Windows.joined(m, a(0), T(1), a(2) & 0xFFFF)
+    def x_WinHttpConnect(m, a, T, w): m.log("connect", f"TCP tcp://{m.text(a(1), True)}:{a(2) & 0xFFFF}"); return Windows.joined(m, a(0), m.text(a(1), True), a(2) & 0xFFFF)
+    def x_HttpOpenRequest(m, a, T, w): m.log("calls", f"Asks the server for {T(2)}"); return Windows.wanted(m, a(0), T(1) if a(1) else "", T(2) if a(2) else "/", a(6) & 0x800000)
+    def x_WinHttpOpenRequest(m, a, T, w): m.log("calls", f"Asks the server for {m.text(a(2), True)}"); return Windows.wanted(m, a(0), m.text(a(1), True) if a(1) else "", m.text(a(2), True) if a(2) else "/", a(6) & 0x800000)
+    def x_HttpSendRequest(m, a, T, w): b = m.get(a(3), min(a(4), 1 << 20)) if a(3) else b""; Windows.fired(m, a(0), T(1) if a(1) else "", b); Windows.sends(m, b, "in a web request"); return 1
     def x_connect(m, a, T, w):
         b = m.get(a(1), 8)
-        if len(b) == 8 and b[0] == 2: m.log("connect", f"TCP tcp://{'.'.join(map(str, b[4:8]))}:{b[2] << 8 | b[3]}")
+        if len(b) == 8 and b[0] == 2: m.vars[("to", a(0))] = to = f"{'.'.join(map(str, b[4:8]))}:{b[2] << 8 | b[3]}"; m.log("connect", "TCP tcp://" + to)
         return 0
     x_WSAConnect = x_connect
     def x_bind(m, a, T, w): b = m.get(a(1), 4); m.log("listens", f"port {b[2] << 8 | b[3]}") if len(b) == 4 else None; return 0
-    def x_gethostbyname(m, a, T, w): m.log("connect", f"LOOKUP dns://{m.text(a(0))}"); return 0
-    def x_getaddrinfo(m, a, T, w): m.log("connect", f"LOOKUP dns://{m.text(a(0))}"); return 11001
-    def x_GetAddrInfoW(m, a, T, w): m.log("connect", f"LOOKUP dns://{m.text(a(0), True)}"); return 11001
+    def looked_up(m, n, r): m.log("connect", f"LOOKUP dns://{n}"); Windows.ask(m, f"dns://{n}/"); return r
+    def x_gethostbyname(m, a, T, w): return Windows.looked_up(m, m.text(a(0)), 0)
+    def x_getaddrinfo(m, a, T, w): return Windows.looked_up(m, m.text(a(0)), 11001)
+    def x_GetAddrInfoW(m, a, T, w): return Windows.looked_up(m, m.text(a(0), True), 11001)
     def x_htons(m, a, T, w): v = a(0) & 0xFFFF; return v >> 8 | (v & 255) << 8
     def x_inet_addr(m, a, T, w):
         p = m.text(a(0)).split("."); return int.from_bytes(bytes(int(x) & 255 for x in p), "little") if len(p) == 4 and all(x.isdigit() for x in p) else 0xFFFFFFFF
