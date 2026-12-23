@@ -25,6 +25,7 @@ KEEP_DAYS = 60
 # Not used, because their terms don't clearly allow it: Sophos, Avast (no license), Elastic (Elastic License), ANY.RUN and abuse.ch.
 LABS = [("ESET Research", "eset/malware-ioc", "master", "BSD-2-Clause"), ("Cisco Talos", "Cisco-Talos/IOCs", "main", "CC0-1.0"), ("Volexity", "volexity/threat-intel", "main", "BSD-2-Clause"),
         ("Zscaler ThreatLabz", "threatlabz/iocs", "main", "MIT"), ("Sekoia.io", "SEKOIA-IO/Community", "main", "Detection Rule License 1.1"), ("ReversingLabs", "reversinglabs/reversinglabs-yara-rules", "develop", "MIT")]
+SUFFIXES = "https://raw.githubusercontent.com/publicsuffix/list/main/public_suffix_list.dat"      # names many people share, such as free web address services (MPL-2.0)
 POPULAR = "https://raw.githubusercontent.com/opendns/public-domain-lists/master/opendns-top-domains.txt"
 SHARED = re.compile(r"(?i)^(?:www\.)?(?:filebin\.net|transfer\.sh|file\.io|gofile\.io|catbox\.moe|anonfiles\.com|wetransfer\.com|ufile\.io|temp\.sh|0x0\.st|ngrok\.(?:io|com)|ngrok-free\.app|trycloudflare\.com|duckdns\.org|webhook\.site|rentry\.co|paste\.ee|hastebin\.com|glitch\.me|"
                     r"firebaseio\.com|web\.app|netlify\.app|vercel\.app|herokuapp\.com|blogspot\.com|wordpress\.com|weebly\.com|wixsite\.com|bit\.ly|tinyurl\.com|cutt\.ly|ipfs\.io|archive\.org|onedrive\.live\.com|1drv\.ms|box\.com|pcloud\.com|sendspace\.com|vultr\.com|digitalocean\.com|ddns\.net|no-ip\.\w+)$")
@@ -240,6 +241,10 @@ def main():
         popular = {x.strip().lower() for x in get(POPULAR).splitlines() if "." in x}
     except OSError:
         print("List of popular sites not available")
+    try:                                             # an address service itself is not an attacker. Its customers' addresses stay on the list
+        popular |= {x.strip().lower().lstrip("*.!") for x in get(SUFFIXES).splitlines() if x.strip() and not x.startswith("//")}
+    except OSError:
+        print("List of shared address services not available")
     for lab, repo, branch, lic in LABS:              # one lab being down must not stop the rest
         try:
             with urllib.request.urlopen(f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}", timeout=180) as r:
@@ -250,7 +255,7 @@ def main():
         for k, v in h.items():
             hashes.setdefault(k, v)
         for k, v in a.items():
-            if k not in popular and not SHARED.search(k):
+            if k not in popular and k.removeprefix("www.") not in popular and not SHARED.search(k):
                 addresses.setdefault(k, v)
         more_rules.update(y)
         lab_info.append({"name": lab, "url": f"https://github.com/{repo}", "license": lic, "updated": newest, "fingerprints": len(h), "servers": len(a), "rules": len(y)})

@@ -10,6 +10,8 @@
 - **No false "clean".** If part of a file can't be opened (a password, too many files, damage, or a VM that was stalled), the result is "Not fully checked", never "Looks clean".
 - **Sees work hidden in error handlers.** Some malware breaks on purpose and does its real work in its own error handler, or asks the core of Windows directly to get around security tools. The VM now follows both.
 - **Engine panel, like VirusTotal.** One line per engine and a count of how many flagged the file. All of them run on your device. They are malpeel's own open engines, not the company antivirus engines on VirusTotal.
+- **Really signed, or not.** malpeel works out a Windows signature by its math and follows it to a known issuer, for programs and for `.msix` packages (every file inside is checked too). A forged signature is flagged. A real one proves who made a program, not that it is harmless.
+- **Fewer false alarms.** Tested on 78 well-known downloads (7-Zip, Rufus, Git, Audacity, Notepad++, OpenRCT2 and more) and over 300 documents, pages and scripts. "Unsafe" now needs proof of harm. Being packed, powerful or slow only ever gives "Be careful".
 - **Lab report.** Twenty questions a malware lab answers, always in the same order: type, how it starts, how it hides, what it takes, outside servers, ports, risk to other devices, damage and more. Each finding says how it is known (seen on the VM, in its code, written in the file, on a threat list). With no evidence it says "Not Identified". malpeel does not fill gaps with guesses.
 - **Types of malware.** A page with 17 types: what each one does, the signs, what to do if it ran, whether other devices are at risk, and whether cleaning is enough. Results link straight to the matching type.
 - **Search box.** Look up a link, website, IP address or file fingerprint without uploading anything.
@@ -56,6 +58,25 @@ Nothing you scan runs directly on your computer. Windows programs, web pages and
 | 7-Zip | Opens archives and installers |
 | QuickJS | Virtual run for web pages and scripts, web page only |
 | ClamAV | Second opinion, command line only, used if installed |
+
+### VirusTotal's checks, and ours
+
+| VirusTotal shows | malpeel |
+|---|---|
+| MD5, SHA-1, SHA-256, ssdeep, TLSH, authentihash, import hash, rich header hash | Yes. Same codes |
+| telfhash (Linux), permhash (Android and browser add-ons), icon MD5 | Yes. Same codes |
+| vhash, icon similarity (dhash) | No. vhash is VirusTotal's own secret recipe |
+| Signature, signer chain, dates, serials, thumbprints | Yes, checked by math. RSA only. It can't see cancelled certificates |
+| Program header, sections, libraries, functions, resources, languages, build path | Yes |
+| Linux and Mac program facts, Mac developer team and special rights | Yes |
+| PDF parts, Office authorship and parts, RTF objects, shortcuts, web page and PowerShell facts | Yes |
+| Android app facts, browser add-on facts, archive and Java manifest facts | Yes |
+| Picture facts and code hidden in pictures | Yes |
+| YARA and Sigma rules | Yes, 7,800 and 2,100 open rules |
+| Sandbox behavior | Our own VM, Windows programs and scripts only |
+| 70+ company antivirus engines | No. Their makers don't allow it. ClamAV works on the command line |
+| Network rules (Snort, Suricata) | Not yet |
+| Known good files (NSRL), votes, comments, how often a file was seen | No. These need VirusTotal's or NIST's servers. The page links to VirusTotal |
 
 ## Line-by-line code check
 

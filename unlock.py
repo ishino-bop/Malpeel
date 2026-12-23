@@ -11,7 +11,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ENABLED = True
 RUN = None                    # function(bytes, name) -> result dict. Set by malpeel.py (own process) or by the web page
-SECONDS, CALLS, MEMORY = 60, 400_000, 384 * 1024 * 1024
+IDLE = {"PeekMessageA", "PeekMessageW", "MsgWaitForMultipleObjects", "MsgWaitForMultipleObjectsEx", "GetMessageA", "GetMessageW", "WaitMessage"}
+SECONDS, LAYER, CALLS, MEMORY = 150, 45, 400_000, 384 * 1024 * 1024
 PAGE = 0x1000
 # The VM: 2 cores, 4 GB of memory, on for a year, normal screen. Malware checks these to spot test machines.
 CORES, RAM, UPTIME = 2, 4 * 1024 ** 3, 365 * 86400 * 1000
@@ -117,6 +118,7 @@ class Machine:
         self.calllog = []
         self.handles, self.tls, self.names, self.counts, self.vars = 0x100, {}, {}, {}, {}
         self.stub, self.mods, self.bymod = {}, {}, {}
+        self.where = {}
         self.veh, self.uef, self.inside, self.traps, self.direct, self.straight, self.tables = [], 0, [], 0, False, 0, []
         self._windows()
         self._load()
@@ -535,6 +537,9 @@ class Machine:
     def trap(self, code, addr, info=(), why="", otherwise=None):
         """Something went wrong in the program. Offer it to its error handlers in the same order as Windows."""
         self.traps += 1
+        self.where[(code, addr)] = same = self.where.get((code, addr), 0) + 1
+        if same > 60 and code == 0xC0000005 and len(self.where) < 20:        # stuck on one spot: far more often a gap in this VM than an attack, so it is never held against the program
+            raise Stop("it got stuck on one error it could not get past")
         if self.traps > 5000:
             raise Stop("it caused errors over and over to waste time")
         g = self.regs()
@@ -775,6 +780,9 @@ class Machine:
         if n in ("_initterm", "_initterm_e"):
             self.u.reg_write(self.IP, self.vars["run_list"])
             return True
+        if self.counts[n] > 3000 and n in IDLE:
+            self.log("note", "It opened and then waited for someone to use it, like any program with a window. What it does after a click was not seen")
+            raise Stop("it was waiting for someone to use it")
         if self.counts[n] > 60_000:
             raise Stop(f"it called {n} over and over to waste time")
         if n in ("RaiseException", "RtlRaiseException", "_CxxThrowException", "DebugBreak", "DbgBreakPoint", "NtRaiseException"):
@@ -906,7 +914,7 @@ class Machine:
     def early(self):
         """Did it break before it was done? Leaving by itself is normal. A file that needs other files breaks on any computer without them."""
         w = self.why
-        return bool(w) and not self.absent and not kill_kind(w) and not any(x in w for x in ("exited", "shut itself down", "sleep forever"))
+        return bool(w) and not self.absent and not kill_kind(w) and not any(x in w for x in ("exited", "shut itself down", "sleep forever", "waiting for someone"))
 
     # ----- what came out -----
     def result(self):
@@ -1251,6 +1259,23 @@ class Windows:
     x_FlsGetValue = x_TlsGetValue
     def x_EncodePointer(m, a, T, w): return a(0)
     x_DecodePointer = x_RtlEncodePointer = x_RtlDecodePointer = x_EncodePointer
+    def x_UnhandledExceptionFilter(m, a, T, w): return 1                   # nobody is watching, so the program's own handler goes on
+    def x_CharNext(m, a, T, w): p = a(0); return p + (2 if w else 1) if p > 0xFFFF and m.get(p, 2 if w else 1).strip(b"\0") else p
+    def x_CharPrev(m, a, T, w): p, q = a(0), a(1); return max(p, q - (2 if w else 1)) if q > p else p
+    def fold(m, a, w, up):
+        p = a(0)
+        if p <= 0xFFFF: return ord((chr(p).upper() if up else chr(p).lower())[0]) if p else 0
+        s = m.text(p, w, 100_000); t = "".join(k if len(k := (c.upper() if up else c.lower())) == 1 else c for c in s)
+        m.put_guarded(p, t.encode("utf-16-le" if w else "latin-1", "replace")[:len(s) * (2 if w else 1)]); return p
+    def x_CharUpper(m, a, T, w): return Windows.fold(m, a, w, True)
+    def x_CharLower(m, a, T, w): return Windows.fold(m, a, w, False)
+    def folded(m, a, w, up):                    # these get a length, and the text may not end with a zero
+        n = min(a(1), 100_000) * (2 if w else 1); k = "utf-16-le" if w else "latin-1"
+        t = m.get(a(0), n).decode(k, "replace"); b = "".join(q if len(q := (c.upper() if up else c.lower())) == 1 else c for c in t).encode(k, "replace")
+        if len(b) == n: m.put_guarded(a(0), b)
+        return a(1)
+    def x_CharUpperBuff(m, a, T, w): return Windows.folded(m, a, w, True)
+    def x_CharLowerBuff(m, a, T, w): return Windows.folded(m, a, w, False)
     def x_SetUnhandledExceptionFilter(m, a, T, w): old, m.uef = m.uef, a(0); return old
     def x_AddVectoredExceptionHandler(m, a, T, w): m.veh.insert(0 if a(0) else len(m.veh), a(1)); return a(1)
     x_RtlAddVectoredExceptionHandler = x_AddVectoredExceptionHandler
@@ -1345,6 +1370,7 @@ class Windows:
     def x_ShellExecute(m, a, T, w): m.log("command", " ".join(x for x in (T(2), T(3)) if x)); return 33
     def x_CreateMutex(m, a, T, w): m.log("marks", T(2)) if a(2) and T(2) else None; m.handles += 4; return m.handles
     def x_CreateMutexEx(m, a, T, w): m.log("marks", T(1)) if a(1) and T(1) else None; m.handles += 4; return m.handles
+    def x_WriteConsole(m, a, T, w): m.put_guarded(a(3), struct.pack("<I", a(2) & 0xFFFFFFFF)) if a(3) > 0xFFFF else None; return 1
     def x_DeleteFile(m, a, T, w): m.log("deletes", T(0)); return 1          # kept in the sealed folder, so it still gets scanned
     def sends(m, b, how):
         if b: m.log("sends", f"{len(b):,} bytes {how}: " + "".join(chr(c) if 32 <= c < 127 else "." for c in b[:160])); m.keep("Data it tried to send", b) if len(b) > 256 else None
@@ -1558,11 +1584,11 @@ def lznt1(b):
 
 
 def time_for(r, data, depth):
-    """Seconds this program gets on the VM. Packed or risky ones get the full minute."""
+    """The most seconds this program gets on the VM. The dropped file gets up to 2.5 minutes, parts inside it less. Waiting is skipped, so most finish in a second or two."""
     pe = r.get("pe")
     if not pe or pe.get("dotnet") or pe["cpu"] not in ("x86", "x64") or len(data) > 60 << 20:
         return 0
-    return SECONDS if looks_locked(r, data) or depth == 0 else 0      # most programs finish in a second or two
+    return SECONDS if depth == 0 else LAYER if looks_locked(r, data) else 0
 
 
 def looks_locked(r, data):

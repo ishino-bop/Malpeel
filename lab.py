@@ -139,7 +139,7 @@ def kinds(r, rows):
         add("miner", h["what"], h["how"])
     if any(v["kind"] == "clipboard" and v["level"] == "bad" for x, _ in everything(r) for v in x.get("virtual", [])):
         add("clickfix", "It secretly put a command on the clipboard", "seen")
-    if r["real_type"] == "script" and any(re.search(r"(?i)phish|password (?:box|field|form)|sign-?in (?:page|form)|login (?:page|form)", w["reason"]) for w in r["why"]):
+    if r["real_type"] in ("script", "html") and any(re.search(r"(?i)phish|password (?:box|field|form)|sign-?in (?:page|form)|login (?:page|form)", w["reason"]) for w in r["why"]):
         add("phishing", next(w["reason"] for w in r["why"] if re.search(r"(?i)phish|password (?:box|field|form)|sign-?in (?:page|form)|login (?:page|form)", w["reason"])), "file")
     return [{"kind": k, "why": w, "how": h} for k, (w, h) in out.items()][:4]
 
@@ -162,7 +162,13 @@ def build(r):
     add("id", "SHA-256", r["sha256"]); add("id", "SHA-1", r["sha1"]); add("id", "MD5", r["md5"])
     if top.get("imphash"): add("id", "Import hash", top["imphash"])
     if r.get("tlsh"): add("id", "TLSH", r["tlsh"])
+    if r.get("ssdeep"): add("id", "ssdeep", r["ssdeep"])
+    if r.get("telfhash"): add("id", "telfhash", r["telfhash"])
+    if r.get("permhash"): add("id", "permhash", r["permhash"])
     if top.get("built"): add("id", "Built", top["built"][:19].replace("T", " ") + " (the maker can fake this)")
+    made = [f["name"].replace("compiled with ", "").replace("compiled from ", "") for x, _ in list(everything(r))[:1] for f in x.get("abilities", []) if f["group"].startswith("compiler")]
+    if made: add("id", "Made with", ", ".join(made))
+    if (r.get("pe") or {}).get("has_signature_block") or r.get("signed_by"): add("id", "Really signed by", r.get("signed_by") or "Not proven. See File details")
     names = [m["family"] for m in r["family_matches"]]
     add("id", "Known name", ", ".join(names[:4]) if names else NONE, "list" if names else "file")
     claims = (r.get("pe") or {}).get("claims_to_be") or {}

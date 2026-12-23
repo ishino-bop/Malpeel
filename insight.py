@@ -424,7 +424,7 @@ def report(r):
         L += [f"*{head}*", ""] + [f"{i}. {md(s)}" for i, s in enumerate(steps, 1)] + [""]
     import lab
     rep = r.get("lab") or lab.attach(r)
-    L += ["---", "", "# For technical readers", ""] + (lab.to_md(rep, md, code) if rep else []) + ["", "# Evidence", "", "## Summary", ""]
+    L += ["---", "", "# For technical readers", ""] + (lab.to_md(rep, md, code) if rep else []) + ([x for t, L in r.get("details", []) for x in ["", f"### {md(t)}", "", "| | |", "|---|---|"] + [f"| {md(k)} | {md(v[:1500])} |" for k, v in L]] and ["", "## File details", ""] + [x for t, L in r.get("details", []) for x in ["", f"### {md(t)}", "", "| | |", "|---|---|"] + [f"| {md(k)} | {md(v[:1500])} |" for k, v in L]]) + ["", "# Evidence", "", "## Summary", ""]
     if r["family_matches"]:
         L += [f"Matches **{md(m['family'])}** ({m['strength']}). {md(m['about'])}" for m in r["family_matches"]]
     elif flagged:

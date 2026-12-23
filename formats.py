@@ -32,12 +32,12 @@ SCRIPT_LOOK = [("PowerShell", r"(?im)^\s*(?:\$\w+\s*=|param\s*\(|function\s+\w+-
 SHEBANG = [("Python", b"python"), ("JavaScript", b"node"), ("Perl", b"perl"), ("Ruby", b"ruby"), ("PHP", b"php"), ("AppleScript", b"osascript"), ("PowerShell", b"pwsh"), ("shell", b"sh")]
 
 SCRIPT_RULES = [   # (points, why, pattern)
-    (60, "Downloads code and runs it straight away", r"(?:\bIEX\b|Invoke-Expression)[^\n]{0,300}(?:DownloadString|WebClient|Invoke-WebRequest|\bIWR\b|\bIRM\b|Invoke-RestMethod)|(?:DownloadString|\bIWR\b|\bIRM\b|Invoke-WebRequest|Invoke-RestMethod)[^\n]{0,300}\|\s*(?:IEX\b|Invoke-Expression)"),
+    (60, "Downloads code and runs it straight away", r"(?:\bIEX\b|Invoke-Expression)\s*[(\"'&$-][^\n]{0,300}?(?:DownloadString\s*\(|Net\.WebClient|(?:Invoke-WebRequest|\bIWR\b|\bIRM\b|Invoke-RestMethod)\s+[^\s|,)])|(?:DownloadString\s*\(|(?:\bIWR\b|\bIRM\b|Invoke-WebRequest|Invoke-RestMethod)\s+[^\s|,)])[^\n]{0,300}\|\s*(?:IEX\b|Invoke-Expression)"),
     (40, "Uses a built-in Windows tool to fetch or run hidden code", r"certutil(?:\.exe)?[^\n]{0,80}(?:-decode|-urlcache)|bitsadmin[^\n]{0,60}/transfer|mshta(?:\.exe)?\s+[\"']?(?:https?:|javascript:|vbscript:)|regsvr32[^\n]{0,60}/i:http|rundll32[^\n]{0,40}javascript:"),
     (50, "Runs code it unpacks from scrambled text", r"exec\s*\(\s*(?:compile\s*\(\s*)?(?:__import__\(['\"](?:base64|zlib|marshal)|base64\.|zlib\.|marshal\.|bytes\()|eval\s*\(\s*(?:atob|unescape|Buffer\.from|function\s*\(p,a,c,k)|(?:\bIEX\b|Invoke-Expression)[^\n]{0,200}FromBase64String|FromBase64String[^\n]{0,400}(?:\bIEX\b|Invoke-Expression|\.Load\()|base64\s+(?:-d|-D|--decode)[^\n]{0,60}\|\s*(?:ba|z|da)?sh\b"),
     (25, "A script that controls Windows through WScript.Shell", r"WScript\.Shell|Shell\.Application"),
     (30, "Loads a program straight into memory", r"\[(?:System\.)?Reflection\.Assembly\]::Load|VirtualAlloc\b[^\n]{0,400}CreateThread|GetDelegateForFunctionPointer"),
-    (30, "Reads browser databases and sends data out", r"(?s)\A(?=.*(?:Login Data|Cookies|key4\.db|Local State))(?=.*(?:discord(?:app)?\.com/api/webhooks|api\.telegram\.org/bot|requests\.post|fetch\())"),
+    (30, "Reads browser databases and sends data out", r"(?s)\A(?=.*(?:Login Data\b(?!s)|(?:Default|Network|Profiles?)[\\/]+Cookies\b|key4\.db|User Data[\\/]+Local State|cookies\.sqlite))(?=.*(?:discord(?:app)?\.com/api/webhooks|api\.telegram\.org/bot|requests\.post|fetch\())"),
     (35, "Sends data to a Discord or Telegram bot", r"discord(?:app)?\.com/api/webhooks/|api\.telegram\.org/bot"),
 ]
 HTML_RULES = [
@@ -397,7 +397,7 @@ def look_pdf(data, name, out):
     if has(b"Launch"):
         out["flags"].append((45, "Can start another program", "document"))
     if has(b"JavaScript") or has(b"JS"):
-        out["flags"].append((30 if has(b"OpenAction") or has(b"AA") else 15, "Contains JavaScript" + (" that runs when opened" if has(b"OpenAction") else ""), "document"))
+        out["flags"].append((25 if has(b"OpenAction") or has(b"AA") else 15, "Contains JavaScript" + (" that runs when opened" if has(b"OpenAction") else ""), "document"))
         for m in re.finditer(rb"/JS\s*\(((?:[^()\\]|\\.){10,})\)", t):
             js.append(re.sub(rb"\\([()\\])", rb"\1", m.group(1)))
     if has(b"EmbeddedFile"):

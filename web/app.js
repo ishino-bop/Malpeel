@@ -34,7 +34,7 @@ function boot() {
   if (own) worker.postMessage({ own });
   worker.onmessage = ({ data: m }) => {
     if (m.breach) return breach(m.breach);
-    if (m.machine != null) { clearTimeout(machineTimer); if (m.machine) { status("Watching the program on a VM. This can take a minute…"); machineTimer = setTimeout(() => breach("The VM would not stop when it was told to", "stuck"), MACHINE_LIMIT); } else status("Scanning what came out…"); }
+    if (m.machine != null) { clearTimeout(machineTimer); if (m.machine) { status("Watching the program on a VM. This can take up to 2.5 minutes…"); machineTimer = setTimeout(() => breach("The VM would not stop when it was told to", "stuck"), MACHINE_LIMIT); } else status("Scanning what came out…"); }
     if (m.step && !(last && !ready)) status(m.step + "…");
     if (m.ready) {
       ready = true;
@@ -60,7 +60,7 @@ function boot() {
 }
 
 // ---------- breach guard ----------
-const MACHINE_LIMIT = globalThis.MALPEEL_TEST_LIMIT || 100000;     // the VM stops itself after 60 seconds
+const MACHINE_LIMIT = globalThis.MALPEEL_TEST_LIMIT || 200000;     // the VM stops itself after 150 seconds
 let machineTimer = 0;
 let job = null;                // the file being scanned, so the rest of its scan can finish after the VM is killed
 function breach(what, kind = "breach") {
@@ -441,6 +441,9 @@ function show(r, files, can, auto) {
   v.replaceChildren(el("b", title), el("p", advice), el("p", `This is ${r.label}, ${r.size.toLocaleString()} bytes.`));
   for (const m of r.family_matches) v.append(el("p", `${m.family}, ${m.strength} match. ${m.about}`));
   drawEngines(r); drawLab(r);
+  $("filedetails").hidden = !(r.details || []).length;
+  $("signer").hidden = !r.signed_by; $("signer").className = "promise"; $("signer").textContent = r.signed_by ? T("signer").replace("{name}", r.signed_by) : "";
+  $("filedetailslist").replaceChildren(...(r.details || []).map(([t, L], i) => { const d = el("details"), l = el("dl", null, "glance"); d.open = !i; for (const [k, v] of L) l.append(el("dt", k || "\u00a0"), el("dd", v)); d.append(el("summary", t), l); return d; }));
   const seen = new Set(), sig = inner(r).flatMap((x) => x.sigma || []).filter((h) => !seen.has(h.id) && seen.add(h.id));
   rows("sigma", sig, (h) => { const li = el("li"); li.append(el("span", T("lv_" + h.level), "s " + (h.level === "medium" ? "warn" : "bad")), el("b", h.title)); if (h.saw && h.saw !== "script text") li.append(el("code", h.saw.replace(/http/gi, "hxxp"), "d")); li.append(el("small", T(h.sure ? "sg_sure" : "sg_text") + " " + T("sg_by") + " " + h.author, "d")); return li; });
   $("missedlink").href = "https://github.com/Ishino-bop/Malpeel/issues/new?" + new URLSearchParams({ template: "wrong-result.yml", title: `Wrong result: ${r.sha256.slice(0, 16)}`, sha: r.sha256, verdict: `${r.verdict}, score ${r.score}/100, ${r.label}`, expected: `VirusTotal page: https://www.virustotal.com/gui/file/${r.sha256}\nEngines that flag it there: ` });
@@ -554,7 +557,7 @@ function show(r, files, can, auto) {
     ["MalwareBazaar", "https://bazaar.abuse.ch/browse.php?search=sha256%3A" + h],
     ["Triage", "https://tria.ge/s?q=" + h], ["Hybrid Analysis", "https://www.hybrid-analysis.com/sample/" + h],
   ].map(([n, u]) => { const a = el("a", n); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; }));
-  addDetail("Fingerprints", `SHA-256  ${r.sha256}\nSHA-1    ${r.sha1}\nMD5      ${r.md5}${r.pe?.imphash ? "\nImports  " + r.pe.imphash : ""}${r.pe ? "\nAuthentihash  " + r.pe.authentihash : ""}${r.pe?.richhash ? "\nRich header  " + r.pe.richhash : ""}${r.tlsh ? "\nTLSH     " + r.tlsh : ""}`);
+  addDetail("Fingerprints", `SHA-256  ${r.sha256}\nSHA-1    ${r.sha1}\nMD5      ${r.md5}${r.pe?.imphash ? "\nImports  " + r.pe.imphash : ""}${r.pe ? "\nAuthentihash  " + r.pe.authentihash : ""}${r.pe?.richhash ? "\nRich header  " + r.pe.richhash : ""}${r.tlsh ? "\nTLSH     " + r.tlsh : ""}${r.ssdeep ? "\nssdeep   " + r.ssdeep : ""}${r.telfhash ? "\ntelfhash " + r.telfhash : ""}${r.permhash ? "\npermhash " + r.permhash : ""}`);
   const i = r.iocs, all = i ? [...i.urls, ...i.ips, ...i.domains] : [];
   if (all.length) addDetail(`Addresses found (${all.length})`, "Made unclickable. Ordinary programs contain addresses too.\n\n" + all.join("\n"));
   if (r.rules?.length) addDetail(`Expert rules that matched (${r.rules.length})`, r.rules.map((x) => `${x.rule}\n  ${x.about}\n  Score ${x.score}. By ${x.author}. ${x.link}`).join("\n\n") + "\n\nFrom Signature-Base, Detection Rule License 1.1");

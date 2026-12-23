@@ -16,7 +16,7 @@ MAX_TOTAL = 400 * 1024 * 1024     # per zip, unpacked (zip-bomb guard)
 MAX_MEMBERS = 500
 MAX_DEPTH = 6
 MAX_WORK = 1500                   # files opened in one scan, however they are nested
-WORK = {"files": 0, "bytes": 0}
+WORK = {"files": 0, "bytes": 0, "vouched": []}
 
 MAGIC = [(b"MZ", "exe"), (b"PK\x03\x04", "zip"), (b"PK\x05\x06", "zip"),
          (b"7z\xbc\xaf\x27\x1c", "7z"), (b"Rar!\x1a\x07", "rar"),
@@ -70,21 +70,23 @@ TEXT = [
     ("virtual machine checks", r"VBoxGuest|VBoxService|vmtoolsd|VMwareVMware|SbieDll|VBoxHook", 10),
     ("downloads and runs a script", r"(?:curl|wget)\b[^|;\n]{0,200}\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b", 25),
     ("reverse shell", r"/dev/tcp/\d|\bnc(?:at)?\s+(?:-\w+\s+)*-e\s|\bbash\s+-i\s+[>&]", 60),
-    ("startup entry on Linux or Mac", r"crontab\s+-(?!l)|/etc/cron\.|/etc/systemd/system/|Library/Launch(?:Agents|Daemons)/|launchctl\s+(?:load|bootstrap)", 15),
+    ("startup entry on Linux or Mac", r"crontab\s+-(?!l)|/etc/cron\.|/etc/systemd/system/|Library/Launch(?:Agents|Daemons)/|launchctl\s+(?:load|bootstrap)", 12),
     ("hides from the system with ld.so.preload", r"/etc/ld\.so\.preload", 25),
     ("fake Mac password box", r"display dialog[^\n]{0,300}hidden answer|dscl\s+\S*\s*-?authonly|-authonly\b", 45),
-    ("Mac keychain theft", r"security\s+(?:find-(?:generic|internet)-password|dump-keychain|unlock-keychain)|login\.keychain-db", 25),
-    ("removes the Mac download warning", r"xattr\s+-\w*[dc]\w*\s[^\n]{0,80}|spctl\s+--master-disable|com\.apple\.quarantine", 20),
+    ("Mac keychain theft", r"security\s+(?:find-internet-password|dump-keychain|unlock-keychain)|find-generic-password[^\n]{0,120}(?:Chrome|Chromium|Brave|Edge|Opera|Vivaldi|Safe Storage)|login\.keychain-db", 25),
+    ("removes the Mac download warning", r"xattr\s+-\w*[dc]\w*\s[^\n]{0,80}|spctl\s+--master-disable|com\.apple\.quarantine", 15),
     ("crypto miner", r"stratum\+(?:tcp|ssl)://|\bxmrig\b|--donate-level", 40),
     ("server and cloud keys", r"\.ssh/(?:id_|authorized_keys)|\.aws/credentials|\.kube/config|\.docker/config\.json", 20),
     ("browser data on Linux or Mac", r"Application Support/(?:Google/Chrome|Firefox|BraveSoftware|Microsoft Edge)|\.mozilla/firefox|\.config/(?:google-chrome|chromium)", 20),
     ("wipes disks or logs", r"\brm\s+-\w*r\w*\s+(?:--no-preserve-root\s+)?/(?:\s|\*|var/log)|dd\s+if=/dev/(?:zero|u?random)\s+of=/dev/(?:sd|nvme|disk|mmcblk)|\bHISTFILE=/dev/null|unset HISTFILE", 25),
     ("ransomware wording or backup deletion", r"vssadmin(\.exe)?\s+delete\s+shadows|your files (have been|are) encrypted", 40),
 ]
+SOFT = {"packing", "abilities", "structure"}
+WEAK = ("hidden PowerShell", "scheduled task or autorun", "virtual machine checks", "startup entry on Linux or Mac", "server and cloud keys", "removes the Mac download warning", "wipes disks or logs", "AMSI tampering target", "downloads and runs a script")      # admin tools say these too
 CHECKS = [("hash", "Known malware hash"), ("family", "Malware family markers"), ("rules", "Expert detection rules"), ("sigma", "Behavior rules"), ("similar", "Near-copy of known malware"), ("clam", "ClamAV antivirus"), ("servers", "Known attack servers"), ("disguise", "Disguised as something else"),
           ("driver", "Drivers attackers abuse"), ("abilities", "Risky abilities"), ("text", "Suspicious text"), ("packing", "Packed or encrypted parts"),
           ("script", "Script behavior"), ("document", "Document tricks"), ("virtual", "Virtual run"), ("app", "App permissions"), ("email", "Email tricks"),
-          ("hidden", "Programs hidden inside"), ("structure", "Program structure"), ("archive", "Files inside the archive")]
+          ("hidden", "Programs hidden inside"), ("structure", "Program structure"), ("cert", "Signature"), ("archive", "Files inside the archive")]
 TEXT = [(n, re.compile(p, re.I), w) for n, p, w in TEXT]
 TLD = "com|net|org|io|cc|cv|to|ru|cn|xyz|top|sbs|je|info|biz|site|online|pro|me|co|tk|su|pw|click|shop|app|dev|gg|in|de|uk|lol|icu"
 RE_URL = re.compile(r"(?:https?|ftp|wss?)://[^\s\"'<>\\^`{|}]{4,300}", re.I)
@@ -148,6 +150,17 @@ def find_iocs(strings, own_versions=()):
     return {"urls": sorted(urls)[:200], "ips": sorted(ips)[:200], "domains": sorted(doms)[:200]}
 
 
+def page_code(t):
+    """The lines of a web page that can run: its scripts and its click handlers. Walks the page once, so no page can slow it down."""
+    low, at, out = t.lower(), 0, []
+    while len(out) < 200_000 and (a := low.find("<script", at)) >= 0:
+        b = low.find("</script", a)
+        b = len(t) if b < 0 else b
+        out += [x for x in t[a:b].splitlines() if x.strip()]
+        at = b + 8
+    return out + [m[1] or m[2] for m in re.finditer(r"""\bon[a-z]{3,20}\s?=\s?(?:"([^"]{8,5000})"|'([^']{8,5000})')""", low)][:5000]
+
+
 def hidden_programs(data):
     """Find other programs stored inside this one, plain or single-byte XOR'd."""
     text = b"This program cannot be run in DOS mode"
@@ -207,12 +220,13 @@ def look_at_pe(data):
     r["has_signature_block"] = pe.OPTIONAL_HEADER.DATA_DIRECTORY[4].Size > 0
     r["authentihash"], r["signature"] = signature(pe, data)
     r["sections"] = [{"name": clean(s.Name.rstrip(b"\0").decode("latin-1")), "size": s.SizeOfRawData,
-                      "entropy": round(entropy(s.get_data()), 2),
+                      "entropy": round(entropy(s.get_data()), 2), "md5": hashlib.md5(s.get_data(), usedforsecurity=False).hexdigest(), "runs": bool(s.Characteristics & 0x20000000),
                       "writable_and_executable": bool(s.Characteristics & 0x20000000 and s.Characteristics & 0x80000000)}
                      for s in pe.sections]
     entries = list(getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])) + list(getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", []))
     r["imports"] = {clean(e.dll.decode("latin-1")): [clean(i.name.decode("latin-1")) if i.name else f"#{i.ordinal}"
                     for i in e.imports] for e in entries if e.dll}
+    r["exports"] = [clean(x.name.decode("latin-1")) if x.name else f"#{x.ordinal}" for x in getattr(getattr(pe, "DIRECTORY_ENTRY_EXPORT", None), "symbols", [])][:2000]
     names = {n for v in r["imports"].values() for n in v}
     r["abilities"] = {g: hit for g, a in APIS.items() if (hit := sorted(names & set(a)))}
     off = pe.get_overlay_data_start_offset()
@@ -230,6 +244,7 @@ def look_at_pe(data):
                 walk(e.directory, path + [label])
             elif len(res) < 200:
                 blob = pe.get_data(e.data.struct.OffsetToData, e.data.struct.Size)
+                if path[:1] == ["3"] and "icon" not in r: r["icon"] = hashlib.md5(blob, usedforsecurity=False).hexdigest()
                 res.append({"path": "/".join(path + [label]), "size": len(blob), "entropy": round(entropy(blob), 2)})
     if hasattr(pe, "DIRECTORY_ENTRY_RESOURCE"):
         walk(pe.DIRECTORY_ENTRY_RESOURCE, [])
@@ -251,7 +266,7 @@ def check_list(r, exact):
     exe, zipped = k in PROGRAMS, "contents" in r
     applies = {"abilities": exe, "packing": exe, "hidden": k == "exe" or bool(r["layers"]), "structure": k not in ("text", "script"),
                "script": k == "script", "document": k in ("office", "ole", "rtf", "pdf", "lnk", "html"), "email": k == "email", "virtual": "virtual" in r, "app": k in ("apk", "extension", "crx"), "rules": engines.RULES is not None, "sigma": bool(r.get("sigma")) or "virtual" in r or k == "script", "similar": bool(DB.get("similar") or DB.get("imphash")) and exe, "clam": r.get("clamav") is not None,
-               "driver": k == "exe" and bool(DB["hashes"]), "archive": zipped, "text": "iocs" in r, "servers": "iocs" in r and bool(DB["addresses"])}
+               "cert": bool((r.get("pe") or {}).get("has_signature_block")) or "signed_by" in r, "driver": k == "exe" and bool(DB["hashes"]), "archive": zipped, "text": "iocs" in r, "servers": "iocs" in r and bool(DB["addresses"])}
     out = []
     for key, name in CHECKS:
         hits = [w for w in r["why"] if w["check"] == key]
@@ -278,6 +293,7 @@ ENGINES = [("list", "Fingerprint lists", "Known malware files and abused drivers
            ("capa", "capa", "Reads what the program's code is able to do", ("abilities",)),
            ("vm", "Program VM", "Runs Windows programs on a sealed VM and watches", ("virtual",)),
            ("script", "Script VM", "Runs scripts and web pages on a sealed VM and watches", ("virtual",)),
+           ("cert", "Signature check", "Works out by its math who signed the program, and whether it was changed", ("cert",)),
            ("build", "Program structure", "Packing, broken parts and programs hidden inside", ("packing", "hidden", "structure")),
            ("reader", "Document and script reader", "Macros, scripts, emails, shortcuts and app permissions", ("script", "document", "app", "email")),
            ("text", "Text reader", "Words and commands inside the file", ("text",)),
@@ -309,6 +325,8 @@ def engine_list(r):
             mine = [x for x in parts if x["real_type"] in PROGRAMS]
         elif key == "reader":
             mine = [x for x in parts if x["real_type"] in ("script", "office", "ole", "rtf", "pdf", "lnk", "html", "email", "apk", "extension", "crx")]
+        elif key == "cert":
+            mine = [x for x in parts if (x.get("pe") or {}).get("has_signature_block") or "signed_by" in x]
         elif key == "text":
             mine = [x for x in parts if "iocs" in x]
         else:
@@ -317,7 +335,7 @@ def engine_list(r):
         pts = max((sum(w["points"] for w in x["why"] if w in hits) for x in mine), default=0)
         cut = key in ("vm", "script") and any(m[0] in ("early", "wrecked", "stalled") for x in mine for m in x["missed"])
         state = "skipped" if not mine else "bad" if pts >= 30 else "warn" if pts >= 15 else "cut" if cut else "info" if hits else "clear"
-        out.append({"key": key, "engine": name, "about": about, "state": state, "detail": hits[0]["reason"] if hits else ""})
+        out.append({"key": key, "engine": name, "about": about, "state": state, "detail": hits[0]["reason"] if hits else f"Really signed by {next(x['signed_by'] for x in mine if x.get('signed_by'))}" if key == "cert" and any(x.get("signed_by") for x in mine) else ""})
     if r.get("vmkill"):                                 # killed from outside, so the VM could not write its own line
         e = next((e for e in out if e["key"] in ("vm", "script") and e["state"] == "bad"), None) or next(e for e in out if e["key"] == ("vm" if r["real_type"] == "exe" else "script"))
         e.update(state="bad", detail=r["vmkill"]["what"])
@@ -369,7 +387,7 @@ def full():
 
 def analyze(data, name, depth=0):
     if depth == 0:
-        WORK.update(files=0, bytes=0)
+        WORK.update(files=0, bytes=0, vouched=[])
     WORK["files"] += 1
     WORK["bytes"] += len(data)
     if depth == 0:
@@ -402,7 +420,7 @@ def analyze(data, name, depth=0):
     if look.get("native"):
         r["native"] = look["native"]
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-    if r["real_type"] == "exe" and ext and ext not in PROGRAM_EXT:
+    if r["real_type"] == "exe" and ext in HARMLESS_EXT:            # an unknown ending is not a disguise: installers and add-ons use hundreds of them
         add(60, f"It is really a Windows program, but it is named .{clean(ext)}", "disguise")
     if r["real_type"] in ("elf", "macho", "lnk", "script") and ext in HARMLESS_EXT and not (r["real_type"] == "script" and ext in ("txt", "md", "json", "html", "htm", "csv", "log")):
         add(60, f"It is really {r['label']}, but it is named .{clean(ext)}", "disguise")
@@ -432,7 +450,7 @@ def analyze(data, name, depth=0):
                 add(WEIGHT[g], f"Can {g} ({', '.join(hit[:4])})", "abilities")
         if any(s["writable_and_executable"] for s in pe["sections"]):
             add(10, "Has memory that is both writable and executable, common in packed programs", "packing")
-        packed = [s["name"] for s in pe["sections"] if s["entropy"] > 7.3 and s["size"] > 50_000 and s["name"] != ".rsrc"]
+        packed = [s["name"] for s in pe["sections"] if s["entropy"] > 7.3 and s["size"] > 50_000 and s.get("runs", True)]      # packed data is everyday. Packed code is not
         if packed:
             add(15, "Section looks encrypted or compressed: " + ", ".join(packed[:4]), "packing")
         big = [x for x in pe["resources"] if x["entropy"] > 7.8 and x["size"] > 100_000]
@@ -442,7 +460,7 @@ def analyze(data, name, depth=0):
         if extra and extra["size"] > 100_000 and extra["entropy"] > 7.5:
             add(10, f"{extra['size']:,} bytes of encrypted-looking data after the program ends", "packing")
         if pe["signature"].get("intact") is False:
-            add(30, "It was changed after it was signed, so its signature is no longer valid", "structure")
+            add(30, "It was changed after it was signed, so its signature is no longer valid", "cert")
         claims = pe["claims_to_be"]
         if "microsoft" in claims.get("CompanyName", "").lower() and not pe["has_signature_block"]:
             add(20, "Claims to be from Microsoft but carries no signature "
@@ -466,10 +484,17 @@ def analyze(data, name, depth=0):
             except Exception as e:
                 r["notes"].append(f".NET details could not be read: {clean(str(e))[:120]}")
 
+    import details
+    details.look(data, r, add, depth == 0)
+    if r.get("signed_by"):
+        WORK["vouched"].append(r["signed_by"])
     r["text_findings"] = []
     if r["real_type"] not in ("zip", "png", "jpeg") and r["real_type"] not in formats.ARCHIVES:
+        spoken = strings
+        if r["real_type"] == "html":                      # what a page tells its reader is not something it does. Its scripts are
+            spoken = page_code(data[:20_000_000].decode("utf-8", "replace"))
         for label, rx, w in TEXT:
-            hits = [s for s in strings if rx.search(s)]
+            hits = [s for s in spoken if rx.search(s)]
             if (pe or {}).get("dotnet"):                  # an everyday .NET call, not a sign of PowerShell
                 hits = [s for s in hits if s.strip() != "FromBase64String"]
             hits = hits[:5]
@@ -479,7 +504,7 @@ def analyze(data, name, depth=0):
                 add(w // 5 if r["real_type"] == "text" else w, f"Text suggests: {label}", "text")
         r["iocs"] = {k: [defang(x) for x in v] for k, v in find_iocs(strings, versions).items()}
         import lab
-        r["hints"] = lab.hints(strings, clean)
+        r["hints"] = lab.hints(spoken, clean)
 
     for fam in load_families():
         proof, pts = [], 0
@@ -528,6 +553,10 @@ def analyze(data, name, depth=0):
             add(35 if c.startswith("PUA.") or "Heuristics" in c else 90, f"ClamAV calls it {clean(c)}", "clam")
     if pe and (p := engines.packer(s["name"] for s in pe["sections"])):
         r["facts"].append(("Packed with", p))
+        if p == "UPX":                       # one well-known, open packer. Its packed parts are the same fact, so they don't count again
+            for w in [w for w in why if w["reason"].startswith(("Section looks encrypted", "Has memory that is both"))]:
+                why.remove(w)
+                score -= w["points"]
         add(10 if p == "UPX" else 20, f"Packed with {p}, so its real contents are hidden", "packing")
     if (pe or r.get("native")) and depth < 2 and len(data) < 40_000_000 and not (pe or {}).get("dotnet"):
         import abilities, readcode
@@ -561,7 +590,7 @@ def analyze(data, name, depth=0):
         if host in DB["addresses"]:
             bad[x] = DB["addresses"][host]
     if bad:
-        add(50 if any(not k.replace("[.]", "").split(":")[0].isdigit() for k in bad) else 30,
+        add(6 if r["real_type"] == "text" else 50 if any(not k.replace("[.]", "").split(":")[0].isdigit() for k in bad) else 30,      # a plain list, such as an ad blocker's, contacts nobody
             "Contains an address on a list of attack servers: " + ", ".join(f"{k} ({clean(v)})" for k, v in list(bad.items())[:4]), "servers")
     r["family_matches"] = matches
     y = run_yara(data)
@@ -674,7 +703,7 @@ def analyze(data, name, depth=0):
                 r["notes"].append(f"Broken zip: {clean(str(e))}")
                 missed.append(["broken", name, 0])
         worst = max(r["contents"], key=lambda c: c["score"], default=None)
-        if worst and worst["score"]:
+        if worst and worst["score"] >= 30:
             add(worst["score"], f"Contains {worst['name']}: {worst['verdict']}", "archive")
 
     for x in r["layers"] + r.get("contents", []):          # name what is hiding inside, at the top
@@ -703,6 +732,18 @@ def analyze(data, name, depth=0):
         if m not in seen:
             seen.append(m)
     r["missed"] = seen[:12]
+    # Odd is not the same as harmful. Packing, powerful calls and a slow VM run also fit thousands of honest programs, so alone they
+    # reach "Be careful" at most. "Unsafe" needs something that shows harm.
+    soft = lambda w: w["check"] in SOFT or w["check"] == "hidden" and w["points"] <= 10 or w["check"] == "virtual" and "The VM was killed" in w["reason"] and "break out" not in w["reason"] or w["check"] == "text" and r["real_type"] in PROGRAMS and w["reason"].removeprefix("Text suggests: ") in WEAK
+    hard = sum(w["points"] for w in why if not soft(w))
+    if hard < 20:
+        able = sum(w["points"] for w in why if w["check"] == "abilities")
+        said = sum(w["points"] for w in why if w["check"] == "text" and soft(w))
+        easy = sum(w["points"] for w in why if soft(w) and w["check"] not in ("abilities", "text")) + min(min(able, 14) + said, 29)
+        r["signer_helped"] = bool(WORK["vouched"]) and easy >= 30
+        score = hard + min(easy, 9 if WORK["vouched"] and r["signer_helped"] else 55)
+    if r.get("signed_by"):
+        WORK["vouched"].pop()
     r["score"] = min(score, 100)
     r["verdict"] = ("KNOWN MALWARE" if any(m["strength"] == "exact" for m in matches) or
                     any(c["verdict"] == "KNOWN MALWARE" for c in r.get("contents", []) + r["layers"])
