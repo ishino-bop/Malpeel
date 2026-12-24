@@ -312,7 +312,7 @@ def views(q):
 def find(requests):
     """[{title, id, level, saw}] for everything a file sent on the VM, worst first."""
     hits, seen, end = [], set(), time.time() + 20
-    for q in requests[:200]:
+    for q in requests[:3000]:
         for v, port in views(q):
             host = v.get("dns.query") or v.get("tls.sni")
             if host:

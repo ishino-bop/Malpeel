@@ -92,7 +92,7 @@ function breach(what, kind = "breach") {
 
 async function sendJob() {
   const j = job;
-  try { const buf = await j.file.arrayBuffer(); if (job === j) worker.postMessage({ file: buf, name: j.file.name, path: j.path, quick: j.quick, novm: j.novm, wantDeep: j.deep }, [buf]); }
+  try { const buf = await j.file.arrayBuffer(); if (job === j) worker.postMessage({ file: buf, name: j.file.name, path: j.path, quick: j.quick, novm: j.novm, wantDeep: j.deep, hunt }, [buf]); }
   catch { job = null; busy = false; status("Your computer would not let the page read that file again."); }
 }
 $("cancel").onclick = () => { job = null; clearTimeout(machineTimer); worker.terminate(); busy = ready = heavy = false; waiting = null; if (list) { list.stop = true; $("folderstop").hidden = true; } $("deepbox").hidden = true; $("cancel").hidden = true; boot(); };
@@ -118,6 +118,12 @@ function showLink(c) {
 }
 
 $("pageform").onsubmit = (e) => { e.preventDefault(); const t = $("pagesource").value; if (t.trim().length < 20) return void ($("pagesource").focus()); scan(new File([t], "pasted-page.html", { type: "text/html" })); scrollTo({ top: 0 }); };
+
+// ---------- hunting for a visitor's own list ----------
+let hunt = "";
+const huntSize = () => new Set(hunt.split("\n").map((l) => l.trim()).filter((l) => l.length > 3 && !/^[#;]/.test(l))).size;
+$("huntform").onsubmit = (e) => { e.preventDefault(); hunt = $("huntlist").value.slice(0, 2e6); $("huntsays").textContent = huntSize() ? T("hunt_on").replace("{n}", huntSize().toLocaleString()) : T("hunt_off"); };
+$("huntclear").onclick = () => { hunt = $("huntlist").value = ""; $("huntsays").textContent = T("hunt_off"); };
 
 // ---------- light and dark ----------
 const theme = (t) => { document.documentElement.dataset.theme = t; $("dark").textContent = t === "dark" ? "Light mode" : "Dark mode"; $("dark").setAttribute("aria-pressed", t === "dark"); };
@@ -239,11 +245,12 @@ function scanMany(files) {
 async function nextInFolder(r) {
   const L = list, now = L.files[L.at];
   if (r?.failed) L.failed++;
-  else if (r && RANK[r.verdict] != null) {
-    L.hits.push({ ...r, path: now.path }); L.hits.sort((a, b) => RANK[a.verdict] - RANK[b.verdict] || b.score - a.score);
+  else if (r && (RANK[r.verdict] != null || r.hunt?.length)) {
+    if (r.hunt?.length) r.why = `${T("hunt_hit")}: ${r.hunt.slice(0, 5).map((h) => h[1]).join(", ")}` + (r.why ? `. ${r.why}` : "");
+    L.hits.push({ ...r, path: now.path }); L.hits.sort((a, b) => (RANK[a.verdict] ?? 4) - (RANK[b.verdict] ?? 4) || b.score - a.score);
     const [cls, title] = WORDS[r.verdict], li = el("li"), b = el("button", now.path, "link"), f = now.file;
     b.onclick = () => { if (!busy) { scan(f); scrollTo({ top: 0 }); } };
-    li.dataset.rank = RANK[r.verdict] * 1000 - r.score;
+    li.dataset.rank = (RANK[r.verdict] ?? 4) * 1000 - r.score;
     li.append(el("span", title, "s " + cls), b, el("span", r.why, "d"));
     const after = [...$("hits").children].find((x) => +x.dataset.rank > +li.dataset.rank);
     $("hits").insertBefore(li, after || null);
@@ -258,7 +265,7 @@ async function nextInFolder(r) {
     $("folderbar").max = L.files.length; $("folderbar").value = L.at;
     if ((L.used += buf.byteLength) > 150e6) { L.used = 0; ready = false; worker.terminate(); boot(); }   // free the memory
     job = { file, path: L.files[L.at].path, quick: true };
-    worker.postMessage({ quick: true, file: buf, name: file.name, path: L.files[L.at].path }, [buf]);
+    worker.postMessage({ quick: true, file: buf, name: file.name, path: L.files[L.at].path, hunt }, [buf]);
     return;
   }
   busy = false; job = null;
@@ -298,7 +305,7 @@ async function scan(file, deep = false) {
   map = new Uint8Array(buf.slice(0)); if (map.length > 20e6) map = null;
   strip(new Uint8Array(buf));
   job = { file, deep }; lastFile = file;
-  worker.postMessage({ file: buf, name: file.name, wantDeep: deep }, [buf]);
+  worker.postMessage({ file: buf, name: file.name, wantDeep: deep, hunt }, [buf]);
   $("folder").classList.toggle("after", !$("folder").hidden);
 }
 
@@ -487,6 +494,8 @@ function show(r, files, can, auto) {
       kids.push(el("p", null)); kids.at(-1).append(el("b", T("whatDoes")));
       const u = el("ul", null, "rows"); u.append(...t.does_codes.map(([code, extra]) => el("li", I18N.behavior(code, extra)))); kids.push(u);
     }
+    if (r.hunt?.length) { const k = el("div", null, "killed"); k.append(el("b", T("hunt_hit")), el("p", r.hunt.slice(0, 20).map((h) => h[1]).join(", "))); kids.splice(1, 0, k); }
+    if (r.private) { const k = el("div", null, "first"); k.append(el("b", T("private_h") + ": " + Object.entries(r.private).map(([a, n]) => `${a} (${n})`).join(", ")), el("p", T("private_p"))); kids.push(k); }
     if (t.killed) { const k = el("div", null, "killed"); k.append(el("b", T("vm_killed")), el("p", T("k_" + t.killed) + " " + T("vm_done"))); kids.splice(1, 0, k); }
     if (t.missed && t.missed.length) { kids.push(el("p", null)); kids.at(-1).append(el("b", T("notChecked"))); const u = el("ul", null, "rows"); u.append(...t.missed.map((m) => el("li", I18N.missed(m)))); kids.push(u); }
     if (r.lab) {

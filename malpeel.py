@@ -731,7 +731,7 @@ def analyze(data, name, depth=0):
             L = sorted(map(worth, r["sigma"]), reverse=True)
             add(min(60, L[0] + sum(x // 3 for x in L[1:4])), "Behavior rules: " + "; ".join(h["title"] for h in r["sigma"][:3]), "sigma")
     import network
-    r["requests"] = [{k: clean(str(v)) for k, v in q.items()} for q in (r.get("unlock") or {}).get("requests", [])] or network.from_rows(r.get("virtual", []))
+    r["requests"] = look.get("requests") or [{k: clean(str(v)) for k, v in q.items()} for q in (r.get("unlock") or {}).get("requests", [])] or network.from_rows(r.get("virtual", []))
     if network.RULES and r["requests"]:
         try:
             r["network"] = [{k: clean(v) if isinstance(v, str) else v for k, v in h.items()} for h in network.find(r["requests"])]
@@ -742,6 +742,15 @@ def analyze(data, name, depth=0):
         if r["network"]:
             L = sorted((45 if h["level"] == "high" else 8 for h in r["network"]), reverse=True)
             add(min(60, L[0] + sum(x // 3 for x in L[1:4])), "Network attack rules: " + "; ".join(h["title"] for h in r["network"][:3]), "network")
+    r["requests"] = [{k: clean(str(v))[:2000] for k, v in q.items() if k != "headers"} if look.get("requests") else q for q in r["requests"][:200]]
+    import hunt, setups
+    r["hunt"] = [[k, clean(x)] for k, x in hunt.find(data, r)]
+    if r["real_type"] in ("text", "script", "html", "email") and (p := setups.secrets(formats.text_of(data[:3_000_000]))):
+        r["private"] = p
+        r["facts"].append(("Private data inside", ", ".join(f"{k} ({v})" for k, v in p.items())))
+    for x in r["layers"] + r.get("contents", []):
+        r["hunt"] += [h for h in x.get("hunt", []) if h not in r["hunt"]]
+        for k, v in x.get("private", {}).items(): r.setdefault("private", {}); r["private"][k] = max(v, r["private"].get(k, 0))
     for x in r["layers"] + r.get("contents", []):
         missed += x.get("missed", [])
         if x.get("vmkill") and not r.get("vmkill"):
@@ -952,8 +961,12 @@ def main(argv=None):
     p.add_argument("--threats", default=str(HERE / "threats"), help="folder made by tools/update_db.py")
     p.add_argument("--restore", metavar="LOCKED", help="get back a file that the breach guard locked away")
     p.add_argument("--no-unlock", action="store_true", help="don't let packed programs unlock themselves on the VM")
+    p.add_argument("--hunt", metavar="LIST", help="a text file with fingerprints, websites, addresses or words to look for, one per line")
     p.add_argument("--no-clamav", action="store_true", help="skip ClamAV even if it is installed")
     a = p.parse_args(argv)
+    if a.hunt:
+        import hunt
+        print(f"Hunting for {sum(hunt.read(Path(a.hunt).read_text(encoding='utf-8', errors='replace')).values())} things")
     if a.restore:
         import unlock
         print("Got it back. Don't open it unless you trust it:", unlock.restore(a.restore))
@@ -1004,6 +1017,8 @@ def main(argv=None):
             continue
         try:
             r = analyze(data, f.name)
+            if r["hunt"]: print("ON YOUR HUNT LIST " + clean(str(f)) + ": " + ", ".join(x for _, x in r["hunt"]))
+            if r.get("private"): print("HOLDS PRIVATE DATA " + clean(str(f)) + ": " + ", ".join(f"{k} ({v})" for k, v in r["private"].items()))
         except unlock.Breach as e:
             where = unlock.quarantine(f, data)
             print(f"BREACH GUARD: {e}.\nThe file was locked away so it can't run: {where}")

@@ -419,6 +419,8 @@ def report(r):
         L += ["**What it does:**", ""] + [f"- {md(x)}" for x in t["does"]] + [""]
     if t["missed_text"]:
         L += ["**Not checked:**", ""] + [f"- {md(x)}" for x in t["missed_text"]] + [""]
+    if r.get("hunt"): L += [f"**On your hunt list:** {md(', '.join(x for _, x in r['hunt']))}", ""]
+    if r.get("private"): L += [f"**Holds private data:** {md(', '.join(f'{k} ({v})' for k, v in r['private'].items()))}. Check this before you share the file.", ""]
     L += ["**What to do:**", ""]
     for head, steps in t["remove"].items():
         L += [f"*{head}*", ""] + [f"{i}. {md(s)}" for i, s in enumerate(steps, 1)] + [""]

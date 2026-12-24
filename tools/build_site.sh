@@ -34,7 +34,7 @@ python3 -m pip install -q --upgrade --no-deps --no-compile --target build/pip --
 python3 - <<'PY'
 import zipfile
 from pathlib import Path
-files = {p: p.name for p in map(Path, ("malpeel.py", "readcode.py", "insight.py", "formats.py", "checkup.py", "engines.py", "abilities.py", "deep.py", "links.py", "virtual.py", "unlock.py", "sigma.py", "network.py", "hide.py", "papers.py", "codes.py", "similar.py", "lab.py", "details.py"))}
+files = {p: p.name for p in map(Path, ("malpeel.py", "readcode.py", "insight.py", "formats.py", "checkup.py", "engines.py", "abilities.py", "deep.py", "links.py", "virtual.py", "unlock.py", "sigma.py", "network.py", "hide.py", "papers.py", "codes.py", "setups.py", "traffic.py", "hunt.py", "similar.py", "lab.py", "details.py"))}
 files |= {p: str(p) for p in Path("rules").iterdir() if p.is_file()}
 pip = Path("build/pip")
 files |= {p: str(p.relative_to(pip)) for p in [pip / "pefile.py", *pip.glob("ordlookup/*.py"), *pip.glob("olefile/*.py"), *pip.glob("dnfile/**/*.py"), *pip.glob("dncil/**/*.py")]}

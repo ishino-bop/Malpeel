@@ -49,6 +49,16 @@
     </form>
     <p>To have someone else's computer open a live link, use <a href="https://urlscan.io/" target="_blank" rel="noopener noreferrer">urlscan.io</a>. It is free, and its public scans can be seen by anyone.</p>
   </details>
+  <details id="huntbox">
+    <summary data-i18n="hunt_h">Hunt for things you already know</summary>
+    <p data-i18n="hunt_p">Paste a list, one thing per line: file fingerprints, websites, IP addresses or words. Every file or folder you scan is then searched for them, including what is hidden inside. The list stays on your device.</p>
+    <form id="huntform">
+      <label for="huntlist" data-i18n="hunt_l">Your list</label>
+      <textarea id="huntlist" rows="5" spellcheck="false" autocapitalize="off"></textarea>
+      <button data-i18n="hunt_go">Use this list</button> <button id="huntclear" type="button" data-i18n="hunt_clear">Clear</button>
+      <p id="huntsays" role="status"></p>
+    </form>
+  </details>
   <section id="folder" hidden>
     <h2>Folder scan</h2>
     <progress id="folderbar" value="0" max="1"></progress>

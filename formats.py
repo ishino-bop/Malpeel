@@ -849,7 +849,7 @@ def look_email(data, out):
 
 
 def look(data, name, kind):
-    import codes, hide, papers
+    import codes, hide, papers, setups, traffic
     kind = "unknown" if hide.GIFJS.match(data) else identify(data, name, kind)
     if kind in ("dmg", "iso", "text", "script") and hide.media(data): kind = "unknown"          # it starts as a picture, so it is one, and more
     out = {"kind": kind, "label": LABEL.get(kind, f"a {kind} file"), "facts": [], "flags": [], "layers": [], "text": [], "missed": [], "size": len(data)}
@@ -883,9 +883,13 @@ def look(data, name, kind):
                     "apk": look_apk, "extension": look_extension, "asar": look_asar}.get(kind)):
             f(data, name, out)
         if kind == "html": papers.look_page(text_of(data), name, out)
-        elif kind in ("text", "script", "email"): papers.look_small(data, name, kind, out)
+        elif kind in ("text", "script", "email"): papers.look_small(data, name, kind, out); setups.look_pickle(data, name, out) if kind == "text" else None; setups.look_text(data, name, kind, out)
         elif kind == "zip" and data[30:68] and b"mimetypeapplication/vnd.oasis.opendocument" in data[:120]: papers.look_open(data, out)
         elif data[:16] == bytes.fromhex("e4525c7b8cd8a74daeb15378d02996d3"): papers.look_one(data, out)
+        elif traffic.is_capture(data): traffic.look(data, name, out)
+        elif kind == "pyc": setups.look_pyc(data, out)
+        elif kind in ("unknown", "text") and not hide.media(data) and setups.look_pickle(data, name, out): pass
+        elif kind == "unknown" and re.search(rb"<plist\b|^bplist00", data[:4000]): setups.plist(data, out)
         elif kind == "unknown" and not hide.media(data) and codes.is_code(data): papers.raw_code(out, data, "file")
     except Exception as e:           # hostile files are often broken on purpose
         out["flags"].append((10, "Broken or unusual file structure", "structure"))

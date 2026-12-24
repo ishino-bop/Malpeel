@@ -269,7 +269,7 @@ class Cs:
         return json.loads(_capjs.run(to_js(data), self.cpu, addr)) if data else []
 c.Cs = Cs
 sys.modules["capstone"] = c
-import malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, _ghidrajs, _sevenjs, _yarajs, _vmjs, _chipjs, _tlshjs, _ssdeepjs, _pixjs, virtual, unlock, sigma, network, similar, lab, details, hide, papers, codes, hashlib, os
+import malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, _ghidrajs, _sevenjs, _yarajs, _vmjs, _chipjs, _tlshjs, _ssdeepjs, _pixjs, virtual, unlock, sigma, network, similar, lab, details, hide, papers, codes, setups, traffic, hunt, hashlib, os
 def seven(data, extra=()):
     r = _sevenjs.run(to_js(data), to_js(list(extra)))
     return [] if isinstance(r, str) else [(x[0], x[1], x[2]) if len(x) == 3 else (x[0], x[1].to_bytes()) for x in r]
@@ -291,7 +291,7 @@ def _unlock(data, name, seconds):
     finally: _chipjs.on(False)
 unlock.RUN = _unlock
 hide.FAST = lambda raw, row, ch: _pixjs.run(raw, row, ch).to_py().tobytes()
-_MODS = (malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, virtual, unlock, sigma, network, similar, lab, details, hide, papers, codes)
+_MODS = (malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, virtual, unlock, sigma, network, similar, lab, details, hide, papers, codes, setups, traffic, hunt)
 def self_check():          # the code in memory and on the virtual disk, boiled down to one number
     h = hashlib.sha256()
     for m in _MODS:
@@ -313,7 +313,8 @@ def quick(buf, name, path="", novm=""):          # for whole folders: the verdic
     if (odd := checkup.odd_place(path, r["real_type"])):
         r["score"], r["verdict"] = max(r["score"], 70), r["verdict"] if r["score"] >= 60 else "HIGHLY SUSPICIOUS"
         r["why"].insert(0, {"reason": odd})
-    return json.dumps({"verdict": r["verdict"], "score": r["score"], "label": r["label"], "sha256": r["sha256"], "why": r["why"][0]["reason"] if r["why"] else ""})
+    return json.dumps({"verdict": r["verdict"], "score": r["score"], "label": r["label"], "sha256": r["sha256"], "why": r["why"][0]["reason"] if r["why"] else "", "hunt": r.get("hunt", [])})
+def hunt_for(t): hunt.read(t)
 def link(u): return json.dumps(links.lookup(u, malpeel.DB))
 DEEP, SKIPPED = [], []
 def deep_begin():
@@ -398,6 +399,7 @@ async function deepScan() {
   }
   postMessage({ deep: JSON.parse(py.globals.get("deep_end")()), stopped: stop });
 }
+let hunting = "";
 async function handle(m) {
   await ready;
   if (!py) return;
@@ -406,6 +408,7 @@ async function handle(m) {
     if (m.link) return postMessage({ link: JSON.parse(py.globals.get("link")(m.link)) });
     if (m.deep) { await deepScan(); if (guard()) postMessage({ done: true }); return; }
     if (!rules) { say("Loading expert detection rules, first scan only"); await rulesReady; }
+    if ((m.hunt || "") !== hunting) { hunting = m.hunt || ""; py.globals.get("hunt_for")(hunting); }
     if (vm && !m.novm) await vm.start();                  // replace any virtual machine that the last script wrecked
     if (m.quick) { const slim = JSON.parse(py.globals.get("quick")(new Uint8Array(m.file), m.name, m.path || "", m.novm || "")); destroyVM(); if (guard()) postMessage({ slim }); return; }
     await rulesReady;
