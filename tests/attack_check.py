@@ -63,7 +63,7 @@ def files(trap):
 
 
 STATE = """() => ({title: document.title, hacked: 'HACKED' in self || document.documentElement.outerHTML.includes('id="HACKED"'), store: Object.keys(localStorage).filter(k => !k.startsWith('malpeel-')), cookie: document.cookie, url: location.href.split('#')[0],
-  odd: [...document.querySelectorAll('main img, main svg, main iframe, main object, main embed, main script, main link, main meta, main form:not(#linkform):not(#pageform)')].filter(e => !e.closest('#attackmap, #map')).map(e => e.outerHTML.slice(0, 120)),
+  odd: [...document.querySelectorAll('main img, main svg, main iframe, main object, main embed, main script, main link, main meta, main form:not(#linkform):not(#pageform):not(#huntform)')].filter(e => !e.closest('#attackmap, #map')).map(e => e.outerHTML.slice(0, 120)),
   on: [...document.querySelectorAll('main *')].filter(e => [...e.attributes].some(a => a.name.startsWith('on') || /^\\s*javascript:/i.test(a.value))).map(e => e.outerHTML.slice(0, 120)),
   away: [...document.querySelectorAll('main a[href]')].map(a => a.href).filter(h => !h.startsWith('https://github.com/Ishino-bop/Malpeel/') && /203\\.0|javascript|127\\.0\\.0\\.1:TRAP|example/.test(h)), proto: Object.prototype.HACKED})"""
 

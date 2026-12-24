@@ -68,7 +68,7 @@ def run(pw, engine, mode, files):
         s = time.time()
         page.evaluate(GIVE, [name, base64.b64encode(data).decode()])
         try:
-            page.wait_for_function("() => document.getElementById('tldrbody').textContent.length > 5", timeout=240_000)
+            page.wait_for_function("() => document.getElementById('tldrbody').textContent.length > 5", timeout=420_000)
             page.wait_for_function(IDLE, timeout=240_000)
         except Exception: pass
         top = t("#tldr")
@@ -112,6 +112,17 @@ def run(pw, engine, mode, files):
     page.wait_for_timeout(400)
     ck("reinstall steps open", "Media Creation Tool" in t("#malware-reinstall"))
     if len(sys.argv) > 9: page.screenshot(path=sys.argv[9])
+    if mode == "web":                         # a scanner that goes silent must be replaced, and the file still scanned
+        page = b.new_page(viewport={"width": 390, "height": 844})
+        page.add_init_script("""globalThis.MALPEEL_TEST_SILENT = 90000; let n = 0; const W = Worker;
+          globalThis.Worker = class extends W { constructor(...a) { super(...a); this.first = !n++; } postMessage(m, ...r) { if (this.first && m && m.file) return; super.postMessage(m, ...r); } };""")
+        page.goto(f"http://localhost:{PORT}/")
+        try: page.wait_for_function(IDLE, timeout=150_000)
+        except Exception: pass
+        page.evaluate(GIVE, ["page.html", base64.b64encode(files["page.html"][0]).decode()])
+        try: page.wait_for_function("() => document.getElementById('tldrbody').textContent.length > 5", timeout=240_000)
+        except Exception: pass
+        ck("a silent scanner is replaced", "Looks clean" in page.inner_text("#tldr"), page.inner_text("#status"))
     b.close()
 
 

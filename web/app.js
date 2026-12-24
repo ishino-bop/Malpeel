@@ -33,7 +33,11 @@ const status = (t) => { $("status").textContent = t; };
 function boot() {
   worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })), own ? {} : { type: "module" });   // browsers refuse module workers on pages opened from disk
   if (own) worker.postMessage({ own });
+  const mine = worker;
+  watch();
   worker.onmessage = ({ data: m }) => {
+    if (mine !== worker) return;                // a late word from a scanner that was already replaced
+    if (m.going) { clearTimeout(stall); started = true; again = 0; return; }           // from here on it works on the file, which may take long
     if (m.breach) return breach(m.breach);
     if (m.machine != null) { clearTimeout(machineTimer); if (m.machine) { status("Watching the program on a VM. This can take up to 2.5 minutes…"); machineTimer = setTimeout(() => breach("The VM would not stop when it was told to", "stuck"), MACHINE_LIMIT); } else status("Scanning what came out…"); }
     if (m.step && !(last && !ready)) status(m.step + "…");
@@ -61,8 +65,21 @@ function boot() {
     if (m.failed) { busy = false; job = null; status("Could not scan this file: " + m.failed); }
     if (m.done || m.failed) refresh();
     if (m.done) { busy = false; job = null; status(T("done")); }
+    if (!started && (m.rules != null || m.ready || m.step)) watch();
+    if (m.rules != null && !busy || m.done || m.failed || m.fatal) clearTimeout(stall);
   };
   worker.onerror = (e) => { busy = false; status("The scanner stopped. Refresh the page and try again. " + (e.message || "")); };
+}
+
+// ---------- a scanner that goes silent before it even starts on the file is replaced ----------
+const SILENT = globalThis.MALPEEL_TEST_SILENT || 240000;
+let stall = 0, again = 0, started = false;
+function watch() { started = false; clearTimeout(stall); stall = setTimeout(stuck, SILENT); }
+function stuck() {
+  worker.terminate(); ready = false;
+  if (again++) { busy = false; job = waiting = null; if (list) list.stop = true; return status("The scanner could not start in this browser. Refresh the page, or try another browser."); }
+  boot();
+  if (job) { status(T("working")); sendJob(); }
 }
 
 // ---------- breach guard ----------
@@ -92,10 +109,11 @@ function breach(what, kind = "breach") {
 
 async function sendJob() {
   const j = job;
+  watch();
   try { const buf = await j.file.arrayBuffer(); if (job === j) worker.postMessage({ file: buf, name: j.file.name, path: j.path, quick: j.quick, novm: j.novm, wantDeep: j.deep, hunt }, [buf]); }
   catch { job = null; busy = false; status("Your computer would not let the page read that file again."); }
 }
-$("cancel").onclick = () => { job = null; clearTimeout(machineTimer); worker.terminate(); busy = ready = heavy = false; waiting = null; if (list) { list.stop = true; $("folderstop").hidden = true; } $("deepbox").hidden = true; $("cancel").hidden = true; boot(); };
+$("cancel").onclick = () => { job = null; again = 0; clearTimeout(machineTimer); clearTimeout(stall); worker.terminate(); busy = ready = heavy = false; waiting = null; if (list) { list.stop = true; $("folderstop").hidden = true; } $("deepbox").hidden = true; $("cancel").hidden = true; boot(); };
 setInterval(() => { $("cancel").hidden = !busy; }, 500);
 
 function refresh() {           // big files leave a lot of memory behind, so start a clean worker
@@ -265,6 +283,7 @@ async function nextInFolder(r) {
     $("folderbar").max = L.files.length; $("folderbar").value = L.at;
     if ((L.used += buf.byteLength) > 150e6) { L.used = 0; ready = false; worker.terminate(); boot(); }   // free the memory
     job = { file, path: L.files[L.at].path, quick: true };
+    watch();
     worker.postMessage({ quick: true, file: buf, name: file.name, path: L.files[L.at].path, hunt }, [buf]);
     return;
   }
@@ -305,6 +324,7 @@ async function scan(file, deep = false) {
   map = new Uint8Array(buf.slice(0)); if (map.length > 20e6) map = null;
   strip(new Uint8Array(buf));
   job = { file, deep }; lastFile = file;
+  watch();
   worker.postMessage({ file: buf, name: file.name, wantDeep: deep, hunt }, [buf]);
   $("folder").classList.toggle("after", !$("folder").hidden);
 }

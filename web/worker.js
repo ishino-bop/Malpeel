@@ -410,10 +410,10 @@ async function handle(m) {
     if (!rules) { say("Loading expert detection rules, first scan only"); await rulesReady; }
     if ((m.hunt || "") !== hunting) { hunting = m.hunt || ""; py.globals.get("hunt_for")(hunting); }
     if (vm && !m.novm) await vm.start();                  // replace any virtual machine that the last script wrecked
-    if (m.quick) { const slim = JSON.parse(py.globals.get("quick")(new Uint8Array(m.file), m.name, m.path || "", m.novm || "")); destroyVM(); if (guard()) postMessage({ slim }); return; }
+    if (m.quick) { postMessage({ going: true }); const slim = JSON.parse(py.globals.get("quick")(new Uint8Array(m.file), m.name, m.path || "", m.novm || "")); destroyVM(); if (guard()) postMessage({ slim }); return; }
     await rulesReady;
     if (!m.novm) await newChip();
-    say("Taking the file apart");
+    say("Taking the file apart"); postMessage({ going: true });
     let result;
     try { result = JSON.parse(py.globals.get("scan")(new Uint8Array(m.file), m.name, m.novm || "")); }
     finally { destroyVM(); }                 // finished, killed or crashed: the VM is gone, and everything that was in it
