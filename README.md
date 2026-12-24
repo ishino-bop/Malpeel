@@ -1,3 +1,6 @@
+> **This is an old version (Old-6, December 23, 2026), kept only as history. Do not use it.** It misses malware and has mistakes that were fixed later.
+> Use the current one: https://ishino-bop.github.io/Malpeel/ . What changed since: [HISTORY.md](https://github.com/Ishino-bop/Malpeel/blob/main/HISTORY.md)
+
 # malpeel
 
 > **Beta.** malpeel is still being tested. It has only been tried on harmless stand-ins, never on real malware, and only in Chromium browsers. It can be wrong in both directions, so don't rely on it alone. Found a problem? Open an issue, or see [SECURITY.md](SECURITY.md) for security bugs.
