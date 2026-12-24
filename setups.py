@@ -253,19 +253,57 @@ def look_pyc(data, out):
     out["layers"].append(("Text inside the Python file.txt", "\n".join(s).encode()))
 
 
-# ---------- passwords and keys, so nobody shares them by accident ----------
-SECRET = [(n, re.compile(p)) for n, p in (
-    ("Private key", r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----"), ("Amazon cloud key", r"\b(?:AKIA|ASIA)[A-Z2-7]{16}\b"), ("GitHub key", r"\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bgithub_pat_\w{60,}\b"), ("Slack key", r"\bxox[abprs]-[A-Za-z0-9-]{20,}"),
+# ---------- passwords and keys: say that they are there, and never repeat them ----------
+KEEP = r"(?:password|passwd|pwd|secret|api_?key|access_?key|access_?token|auth_?token)"
+KINDS = [(n, re.compile(p)) for n, p in (          # the part named v is what must never be shown. Without one it is the whole match
+    ("Private key", r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----(?P<v>[^-]{0,20000})"), ("Amazon cloud key", r"\b(?:AKIA|ASIA)[A-Z2-7]{16}\b"), ("GitHub key", r"\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bgithub_pat_\w{60,}\b"), ("Slack key", r"\bxox[abprs]-[A-Za-z0-9-]{20,}"),
     ("Google key", r"\bAIza[\w-]{35}\b"), ("Stripe key", r"\b[rs]k_live_[A-Za-z0-9]{20,}\b"), ("Discord bot key", r"\b[MNO][\w-]{23,27}\.[\w-]{6}\.[\w-]{27,40}\b"), ("Telegram bot key", r"\b\d{8,10}:AA[\w-]{33}\b"), ("OpenAI or Anthropic key", r"\bsk-(?:proj-|ant-)[\w-]{30,}"), ("npm key", r"\bnpm_[A-Za-z0-9]{36}\b"),
-    ("Sign-in token", r"\beyJ[\w-]{15,}\.eyJ[\w-]{15,}\.[\w-]{20,}"), ("Password in a setting", r"(?im)^[ \t]*[\"']?[\w.-]*(?:password|passwd|pwd|secret|api_?key|access_?token)[\"']?[ \t]*[:=][ \t]*[\"']?(?!\s|[\"']?(?:\$|\{|<|%|null|none|true|false|changeme|example|your|x{3,}|\*{3,}))[^\s\"'#,;]{8,}"), ("Password in an address", r"\b[a-z][a-z0-9+.-]{2,12}://[^\s:/@]{1,60}:(?!\$|\{|<|%)[^\s:/@]{4,80}@[\w.-]+"))]
+    ("Sign-in token", r"\beyJ[\w-]{15,}\.eyJ[\w-]{15,}\.[\w-]{20,}|(?i:\bauthorization[\"']?\s{0,5}[:=]\s{0,5}[\"']?(?:bearer|basic|token)\s{1,5})(?P<v>[\w.+/=~-]{12,})"),
+    ("Password in a setting", rf"(?im)(?:^[ \t]*|[\s;,{{(&?]|\bexport )[\"'$]?[\w.-]{{0,60}}{KEEP}(?:[_-]?(?:\d{{1,4}}|prod\w{{0,9}}|dev|test|live|main|root|admin|key|value))?[\"']?(?:[ \t]*[:=][ \t]*)[\"']?(?P<v>(?![\"']?(?:\$|\{{|<|%|null|none|true|false|changeme|example|your|x{{3,}}|\*{{3,}}))[^\s\"'#,;]{{8,}})"),
+    ("Password in an address", r"\b[a-z][a-z0-9+.-]{2,12}://[^\s:/@]{1,60}:(?P<v>(?!\$|\{|<|%)[^\s:/@]{4,80})@[\w.-]+"))]
+CLUE = re.compile(r"(?i)://|[()]|\\|^(?:\d{1,3}\.){3}\d|\.(?:exe|dll|js|vbs|ps1|bat|sh|hta)\b|powershell|cmd\b|curl|wget|base64")
+VALUES = set()          # what this scan must not repeat. Emptied when the next one starts
 
 
-def secrets(t):
-    """{kind: how many} of the private things in this text, never the things themselves."""
-    out = {}
-    for n, rx in SECRET:
-        if (k := len({m[0] for m in list(rx.finditer(t[:3_000_000]))[:500]})): out[n] = k
-    cards = {re.sub(r"\D", "", m[0]) for m in list(re.finditer(r"(?<![\w.])(?:4\d{3}|5[1-5]\d\d|6011|3[47]\d\d)[ -]?\d{4,6}[ -]?\d{4,5}(?:[ -]?\d{1,4})?(?![\w])", t[:3_000_000]))[:2000]}
+def tally(t):
+    """{kind: how many} of the private things in this text. The things themselves go only on the list of what must not be shown."""
+    out, t = {}, t[:3_000_000]
+    for n, rx in KINDS:
+        seen = set()
+        for m in list(rx.finditer(t))[:500]:
+            v = (m.groupdict().get("v") or ("" if n == "Private key" else m[0])).strip()
+            seen.add(v)
+            if n in ("Password in a setting", "Password in an address") and CLUE.search(v): continue          # a command or address named "password" is a trick to hide it from the report
+            if n == "Private key": VALUES.update(x for x in v.split() if len(x) >= 16)
+            elif len(v) >= 4 and len(VALUES) < 3000: VALUES.add(v)
+        if seen: out[n] = len(seen)
+    cards = {}
+    for m in list(re.finditer(r"(?<![\w.])(?:4\d{3}|5[1-5]\d\d|6011|3[47]\d\d)[ -]?\d{4,6}[ -]?\d{4,5}(?:[ -]?\d{1,4})?(?![\w])", t))[:2000]: cards.setdefault(re.sub(r"\D", "", m[0]), []).append(m[0])
     good = [c for c in cards if len(c) in (15, 16) and len(set(c)) > 4 and sum(sum(divmod(int(d) * (2 if i % 2 else 1), 10)) for i, d in enumerate(reversed(c))) % 10 == 0]
-    if good: out["Payment card number"] = len(good)
+    if good: out["Payment card number"] = len(good); VALUES.update(x for c in good for x in cards[c] + [c])
     return out
+
+
+def cover(r):
+    """The same result with every private value blanked out, wherever it ended up: reasons, facts, commands, source text and hidden layers."""
+    if not VALUES: return r
+    every = sorted({x for v in VALUES for x in (v, v.replace(".", "[.]"), json.dumps(v)[1:-1], html.escape(v))}, key=len, reverse=True)
+    whole = re.compile("|".join(re.escape(v) if len(v) > 5 else r"(?<=:)" + re.escape(v) + "(?=@)" for v in every))
+    heads = re.compile("(?:" + "|".join(sorted({re.escape(v[:8]) for v in every if len(v) > 8}) or ["(?!)"]) + r")[^\s\"']*$")          # a line that was cut short in the middle of one
+    crowded = len(VALUES) >= 400          # a dump with thousands of passwords: also blank by pattern, for those past the end of the list
+    def blank(m):
+        v = m.groupdict().get("v") or m[0]
+        return m[0] if CLUE.search(v) else m[0].replace(v, "[hidden]")
+    short = lambda t, m: any(v.startswith(m[0].rstrip("….")) for v in every)
+    def text(t):
+        if crowded:
+            for n, rx in KINDS: t = rx.sub(blank, t)
+        t = whole.sub("[hidden]", t)
+        return heads.sub(lambda m: "[hidden]" if short(t, m) else m[0], t)
+    def walk(x):
+        if isinstance(x, str): return text(x)
+        if isinstance(x, list): return [walk(y) for y in x]
+        if isinstance(x, tuple): return tuple(walk(y) for y in x)
+        if isinstance(x, dict): return {k if not isinstance(k, str) else text(k): y if k in ("sha256", "sha1", "md5", "tlsh", "ssdeep") else walk(y) for k, y in x.items()}
+        return x
+    return walk(r)

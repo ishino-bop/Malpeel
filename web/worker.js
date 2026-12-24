@@ -429,4 +429,4 @@ async function handle(m) {
     postMessage(m.quick ? { slim: { failed: lastLine(e) } } : { failed: lastLine(e) });
   }
 }
-self.onmessage = ({ data: m }) => { if (m.stop) { stop = true; return; } chain = chain.then(() => handle(m)); };
+self.onmessage = (e) => { if (e.origin !== "") return; const m = e.data; if (m.stop) { stop = true; return; } chain = chain.then(() => handle(m)); };          // only the page that made this worker can write to it, and its messages carry no origin

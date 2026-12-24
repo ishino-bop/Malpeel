@@ -62,7 +62,7 @@ KIND_NAME = {"ransomware": "Ransomware", "wiper": "Wiper", "webshell": "Web back
              "botnet": "Botnet", "miner": "Crypto miner", "worm": "Worm", "loader": "Loader or dropper", "adware": "Adware or browser hijacker", "clickfix": "Fake check that makes you paste a command", "phishing": "Fake sign-in page"}
 
 
-SECRETS = [(n, re.compile(p, re.I)) for n, p in [("Opens crypto wallet files", r"wallet|exodus|electrum|nkbihfbeogaeaoehlefnkodbefgpgknn"), ("Opens saved browser passwords", r"Login Data|key4|logins\.json|Local State"), ("Opens browser cookies (your sign-ins)", r"cookies"),
+TARGETS = [(n, re.compile(p, re.I)) for n, p in [("Opens crypto wallet files", r"wallet|exodus|electrum|nkbihfbeogaeaoehlefnkodbefgpgknn"), ("Opens saved browser passwords", r"Login Data|key4|logins\.json|Local State"), ("Opens browser cookies (your sign-ins)", r"cookies"),
            ("Opens SSH keys", r"\.ssh|id_rsa"), ("Opens Telegram logins", r"tdata"), ("Opens email data", r"outlook"), ("Opens browser storage", r"leveldb"), ("Reads the clipboard", r"clipboard")]]
 
 
@@ -188,7 +188,7 @@ def build(r):
                 w, d = d, ""
             elif k == "reads":
                 q = "data" if lv in ("bad", "warn") else "files"
-                w = next((n for n, rx in SECRETS if rx.search(d)), "Opens a private file") if q == "data" else "Opens a file"
+                w = next((n for n, rx in TARGETS if rx.search(d)), "Opens a private file") if q == "data" else "Opens a file"
             elif k == "marks":
                 w, d = d, ""
             if k == "registry" and re.search(r"(?i)currentversion\\run|\\winlogon\\|\\services\\", d):

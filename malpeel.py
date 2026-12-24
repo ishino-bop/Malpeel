@@ -391,7 +391,9 @@ def full():
 
 def analyze(data, name, depth=0):
     if depth == 0:
+        import setups
         WORK.update(files=0, bytes=0, vouched=[])
+        setups.VALUES.clear()
     WORK["files"] += 1
     WORK["bytes"] += len(data)
     if depth == 0:
@@ -745,7 +747,7 @@ def analyze(data, name, depth=0):
     r["requests"] = [{k: clean(str(v))[:2000] for k, v in q.items() if k != "headers"} if look.get("requests") else q for q in r["requests"][:200]]
     import hunt, setups
     r["hunt"] = [[k, clean(x)] for k, x in hunt.find(data, r)]
-    if r["real_type"] in ("text", "script", "html", "email") and (p := setups.secrets(formats.text_of(data[:3_000_000]))):
+    if r["real_type"] in ("text", "script", "html", "email") and (p := setups.tally(formats.text_of(data[:3_000_000]))):
         r["private"] = p
         r["facts"].append(("Private data inside", ", ".join(f"{k} ({v})" for k, v in p.items())))
     for x in r["layers"] + r.get("contents", []):
@@ -795,7 +797,7 @@ def analyze(data, name, depth=0):
         PROGS.sort(key=lambda x: -x[0])
         r["services"] = insight.service_checklists(r)
         r["engines"] = engine_list(r)
-    return r
+    return r if depth else setups.cover(r)          # nothing after this point ever sees a password
 
 
 def everything(r):
