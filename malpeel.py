@@ -5,7 +5,7 @@ Static analysis only. This program never executes, loads or uploads a sample,
 and contains no network code. It reads bytes and writes reports.
 """
 import argparse, collections, datetime, hashlib, io, json, math, os, re
-import sys, zipfile
+import sys, zipfile, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -654,7 +654,7 @@ def analyze(data, name, depth=0):
         worst = max(r["layers"], key=lambda x: x["score"], default=None)
         if worst and worst["score"] >= 60:
             add(worst["score"], f"A hidden layer is {worst['verdict'].lower()}: {worst['how']}", "hidden")
-        elif worst and worst["score"] >= 30 and "hidden in the " in worst["how"]:
+        elif worst and worst["score"] >= 30 and re.search(r"hidden in |^(?:Attached|Stored in|The real document|Command inside|Raw machine)", worst["how"]):
             add(30, f"What is hidden inside looks bad too: {worst['how']}", "hidden")
 
     missed = list(look.get("missed", []))                 # what this scan could not open. Never call a file clean while hiding this
@@ -697,9 +697,9 @@ def analyze(data, name, depth=0):
                     for pw in (None, b"infected", b"2026"):
                         try:
                             with z.open(i, pwd=pw) as f:
-                                blob = f.read(MAX_MEMBER + 1)
+                                blob = formats.salvage(f, MAX_MEMBER + 1)
                             break
-                        except (RuntimeError, zipfile.BadZipFile, NotImplementedError, OSError, EOFError, ValueError):
+                        except (RuntimeError, zipfile.BadZipFile, NotImplementedError, OSError, EOFError, ValueError, zlib.error):
                             continue
                     if blob is None or len(blob) > MAX_MEMBER:
                         r["notes"].append(f"Could not open {clean(i.filename)} (password or unsupported format)")

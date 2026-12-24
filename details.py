@@ -417,6 +417,12 @@ def office(data, r, add):
     else:
         import olefile
         with olefile.OleFileIO(io.BytesIO(data)) as o:
+            basic, left = o._parse_property_basic, [5000]
+            def few(*a, **k):                         # a broken file can claim millions of values
+                left[0] -= 1
+                if left[0] < 0: raise ValueError("too many values")
+                return basic(*a, **k)
+            o._parse_property_basic = few
             m = o.get_metadata()
             for k in ("title", "subject", "author", "last_saved_by", "template", "creating_application", "create_time", "last_saved_time", "revision_number", "company"):
                 v = getattr(m, k, None)

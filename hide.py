@@ -511,7 +511,7 @@ def tricks(data, name, kind):
     if head[:4] == b"\x89PNG" and len(head) > 29:
         w, h = struct.unpack(">II", head[16:24])
         if w * h > 1 << 30 and w * h // len(data) > 20_000: out.append((30, f"Claims to be {w:,} x {h:,} but is nearly empty. Made to choke picture viewers", "document"))
-    if kind in ("html", "text", "script") and re.search(rb"(?i)<svg[\s>]", head[:20_000]):
+    if kind in ("html", "text", "script") and re.search(rb"(?i)<svg[\s>]", head[:20_000]) and (ext == "svg" or not re.search(rb"(?i)<html[\s>]|<body[\s>]", head[:20_000])):
         if re.search(rb"(?i)<!ENTITY\s+[^>]{0,200}\b(?:SYSTEM|PUBLIC)\b", head): out.append((45, "This drawing tries to read files or addresses from the computer that opens it", "document"))
         if re.search(rb"(?i)<foreignObject[\s\S]{0,5000}<(?:\w+:)?(?:iframe|form|object|embed)\b", head): out.append((45, "This drawing shows another web page or a form inside itself", "document"))
         if re.search(rb"(?i)<(?:\w+:)?script[\s>]|\son(?:load|error|begin|click)\s*=", head): out.append((20, "This drawing runs code when it is opened", "document"))

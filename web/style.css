@@ -174,3 +174,6 @@ main[hidden], header [hidden] { display: none; }
   .glance dd { border-top: 0; padding-top: .1rem; }
 }
 #toguide .button { margin: 0 .35rem .6rem 0; }
+
+.reinstall { border-left: 3px solid var(--line); padding-left: .7rem; }
+.reinstall.yes { border-color: var(--red); font-weight: 600; }

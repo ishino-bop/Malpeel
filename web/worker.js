@@ -269,7 +269,7 @@ class Cs:
         return json.loads(_capjs.run(to_js(data), self.cpu, addr)) if data else []
 c.Cs = Cs
 sys.modules["capstone"] = c
-import malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, _ghidrajs, _sevenjs, _yarajs, _vmjs, _chipjs, _tlshjs, _ssdeepjs, _pixjs, virtual, unlock, sigma, network, similar, lab, details, hide, hashlib, os
+import malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, _ghidrajs, _sevenjs, _yarajs, _vmjs, _chipjs, _tlshjs, _ssdeepjs, _pixjs, virtual, unlock, sigma, network, similar, lab, details, hide, papers, codes, hashlib, os
 def seven(data, extra=()):
     r = _sevenjs.run(to_js(data), to_js(list(extra)))
     return [] if isinstance(r, str) else [(x[0], x[1], x[2]) if len(x) == 3 else (x[0], x[1].to_bytes()) for x in r]
@@ -291,7 +291,7 @@ def _unlock(data, name, seconds):
     finally: _chipjs.on(False)
 unlock.RUN = _unlock
 hide.FAST = lambda raw, row, ch: _pixjs.run(raw, row, ch).to_py().tobytes()
-_MODS = (malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, virtual, unlock, sigma, network, similar, lab, details, hide)
+_MODS = (malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, virtual, unlock, sigma, network, similar, lab, details, hide, papers, codes)
 def self_check():          # the code in memory and on the virtual disk, boiled down to one number
     h = hashlib.sha256()
     for m in _MODS:

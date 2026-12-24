@@ -82,6 +82,15 @@ def test_every_type_has_its_page_in_every_language():
     assert set(lab.KIND_NAME) <= ids and "unknown" in ids
 
 
+def test_every_type_says_whether_to_reinstall():
+    js = 'require("vm").runInThisContext(require("fs").readFileSync(process.argv[1],"utf8"));const o={};for(const l in MALWARE)o[l]=[MALWARE[l].list.map(x=>x[0]),MALWARE[l].os.list,MALWARE[l].os.how[1].length,MALWARE[l].os.q];console.log(JSON.stringify(o))'
+    o = json.loads(subprocess.run(["node", "-e", js, str(HERE.parent / "web/malware.js")], capture_output=True, text=True, check=True).stdout)
+    for ids, need, steps, q in o.values():
+        assert set(ids) == set(need) and steps == 8 and q
+        assert {k: v[0] for k, v in need.items()} == {k: v[0] for k, v in o["en"][1].items()}
+    assert all(o["en"][1][k][0] == "yes" for k in ("stealer", "ransomware", "rat", "spyware", "loader", "worm", "rootkit", "wiper"))
+
+
 def test_the_page_names_every_block():
     t = (HERE.parent / "web/i18n.js").read_text()
     for k in ["lab_" + q for q in lab.ORDER] + ["how_" + h for h in lab.HOW] + ["g_kind", "g_data", "g_servers", "g_ports", "g_spread", "g_stays"]:

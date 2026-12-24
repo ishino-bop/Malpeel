@@ -70,3 +70,11 @@ def test_expert_rules_and_drivers(monkeypatch):
         assert any(len(v) > 3 and v[3] == "driver" for v in m.DB["hashes"].values())
     finally:
         engines.RULES, m.DB = None, old
+
+
+@needs_engine
+def test_a_hidden_call_is_named_even_if_the_rebuilt_code_loses_its_text(tmp_path, monkeypatch):
+    import readcode
+    monkeypatch.setattr(readcode, "add_text_notes", lambda p, c: c)
+    f, _ = scan("x86_64-w64-mingw32-gcc", "windows_behaviors.c", tmp_path, "-O2", "-lws2_32", "-lwininet", "-lcrypt32")
+    assert has(f, "System calls it hides", "WriteProcessMemory")

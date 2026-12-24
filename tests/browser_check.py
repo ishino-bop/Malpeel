@@ -29,7 +29,13 @@ def samples():
     sys.path.insert(0, str(ROOT / "tests"))
     from test_hide import BAD, png, zipped
     trick, odd = png(b"\n" + BAD + b"<!--"), png(b"\n<html><h1>A game</h1></html><!--") + zipped({"readme.txt": b"hello"})
-    return {"picture-page.png": (trick, "Unsafe"), "picture-game.png": (odd, "Be careful"), "eicar.txt": (b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*", None), "threat.exe": (exe.read_bytes(), "Unsafe"), "ok.exe": ((d / "ok.exe").read_bytes(), "not"), "spread.js": (js, "Unsafe"),
+    from test_papers import pdf, stream, pack, OPEN, REL
+    import zlib
+    hid = pdf(b"/Names<</EmbeddedFiles<</Names[(a)5 0 R]>>>>", b"<</Type/Filespec/F(invoice.exe)/EF<</F 6 0 R>>>>", stream(zlib.compress(exe.read_bytes()), b"/FlateDecode", b"/Type/EmbeddedFile"))
+    papers = {"invoice.pdf": (hid, "Unsafe"), "notes.pdf": (pdf(), "not"), "letter.docx": (pack({"word/document.xml": "<w:document>Hello</w:document>"}), "not"),
+              "order.docx": (pack({"word/document.xml": "<w:document/>", "word/_rels/settings.xml.rels": REL % ("attachedTemplate", "http://203.0.113.9/a.dotm")}), "Unsafe"),
+              "form.rtf": (b"{\\rtf1{\\object\\objupdate{\\*\\objdata 0105000002000000080000005061636b616765000000000000000000" + b"%08x" % 0 + exe.read_bytes()[:60_000].hex().encode() + b"}}}", "Unsafe")}
+    return {**papers, "picture-page.png": (trick, "Unsafe"), "picture-game.png": (odd, "Be careful"), "eicar.txt": (b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*", None), "threat.exe": (exe.read_bytes(), "Unsafe"), "ok.exe": ((d / "ok.exe").read_bytes(), "not"), "spread.js": (js, "Unsafe"),
             "page.html": (page, "not"), "pack.zip": (z.getvalue(), "Unsafe"), "pack.7z": (seven.read_bytes(), "Unsafe")}
 
 
@@ -77,6 +83,11 @@ def run(pw, engine, mode, files):
                 ck(f"language {lang}", w in t("#labblocks"))
             with page.expect_download() as d: page.click("#save")
             ck("report saves", "## Lab report" in Path(d.value.path()).read_text(encoding="utf-8"))
+        if name == "invoice.pdf":
+            ck("VM ran the program hidden in the PDF", "4444" in t("#tldr"), t("#tldr .glance")[:200])
+            try: page.wait_for_function("() => /Ghidra/.test(document.getElementById('enginelist').textContent)", timeout=5000)
+            except Exception: pass
+            ck("code check read the program hidden in the PDF", "Ghidra" in t("#enginelist"), t("#enginelist").partition("Ghidra")[2][:200])
         if name == "spread.js": ck("script VM saw the server", "8081" in t("#tldr"))
     page.fill("#link", "https://paypa1-login.example.com/verify")
     page.click("#linkform button")
@@ -85,6 +96,11 @@ def run(pw, engine, mode, files):
     page.goto(page.url.split("#")[0] + "#malware-ransomware")
     page.wait_for_timeout(600)
     ck("malware page", page.is_visible("#malwarebody") and "Turn it off only if" in t("#malware-ransomware"))
+    ck("says when to reinstall", "reinstall the operating system" in t("#malware-ransomware") and page.locator("#malwarebody .reinstall").count() == 17)
+    page.click("#malware-ransomware .reinstall a")
+    page.wait_for_timeout(400)
+    ck("reinstall steps open", "Media Creation Tool" in t("#malware-reinstall"))
+    if len(sys.argv) > 9: page.screenshot(path=sys.argv[9])
     b.close()
 
 

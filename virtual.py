@@ -1,5 +1,5 @@
 """Makes sense of what a page or script did inside the sealed virtual machine (web/vm.js), and rates connections."""
-import ipaddress, re
+import html, ipaddress, re
 import links
 
 RUN = None         # function(list of scripts, page info) -> [[kind, detail]], set by the web page
@@ -61,8 +61,8 @@ def page_info(t, name=""):
     for m in re.finditer(r"<\w{1,20}\b[^<>]{0,500}?\bid\s*=\s*[\"']?([\w-]{1,80})[^<>]{0,2000}>([^<]{1,200000})", t):
         if len(ids) < 300:
             ids.setdefault(m.group(1), m.group(2).strip())
-    for m in list(re.finditer(r"(?i)<body\b[^>]{0,3000}?\bonload\s*=\s*(?:\"([^\"]+)\"|'([^']+)')|\bon(?:click|error|submit)\s*=\s*(?:\"([^\"]{2,5000})\"|'([^']{2,5000})')", t))[:60]:
-        scripts.append("(function(){" + next(g for g in m.groups() if g).replace("&quot;", '"').replace("&#39;", "'").replace("&amp;", "&") + "\n}).call(document.body)")
+    for m in list(re.finditer(r"(?i)<body\b[^>]{0,3000}?\bonload\s*=\s*(?:\"([^\"]+)\"|'([^']+)')|\bon(?:click|error|submit|load|toggle|begin|focus|pageshow|mouseover|animationstart)\s*=\s*(?:\"([^\"]{2,60000})\"|'([^']{2,60000})')", t))[:60]:
+        scripts.append("(function(){" + html.unescape(next(g for g in m.groups() if g)) + "\n}).call(document.body)")
     return scripts, {"ids": ids, "name": name}
 
 

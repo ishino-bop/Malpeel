@@ -18,6 +18,7 @@ ReversingLabs YARA rules                MIT, https://github.com/reversinglabs/re
 LOLDrivers (magicsword.io and others)   Apache License 2.0, https://github.com/magicsword-io/LOLDrivers
 QuickJS (Bellard, Gordon), quickjs-emscripten  MIT, https://github.com/justjake/quickjs-emscripten
 Unicorn, Unicorn.js (Alexandro Sanchez)  GPL-2.0, see vendor/chip/LICENSE.txt, source: https://github.com/AlexAltea/unicorn.js
+Encoded script table                   Public domain, from decode-vbe.py by Didier Stevens, https://blog.didierstevens.com
 MinGW-w64 import libraries              Public domain, used for the list of Windows calls
 7-Zip (Igor Pavlov), 7z-wasm            LGPL with the unRAR restriction, see the 7z folder
 Pyodide                                 MPL-2.0, https://github.com/pyodide/pyodide

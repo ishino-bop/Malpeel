@@ -39,7 +39,7 @@ Nothing you scan runs directly on your computer. Windows programs, web pages and
 
 - **Programs:** Windows, Linux and Mac (Intel/AMD and ARM), .NET, Java
 - **Scripts:** PowerShell, batch, VBScript, JavaScript, shell, Python, AppleScript and more, with common scrambling undone
-- **Documents:** Office files and macros, RTF, PDF, shortcuts, web pages
+- **Documents:** Word, Excel, PowerPoint, Outlook, OneNote, LibreOffice, RTF, PDF, CSV, shortcuts and web pages. malpeel takes them apart, undoes the packing, and opens ones locked with a blank or built-in password. A program or raw machine code found inside runs on the VM, and Ghidra reads its code. In our own test of 156 harmless documents that copy real tricks, 149 were called "Unsafe", 7 "Be careful" and none "Looks clean". We built that test ourselves, so expect a lower score on tricks we haven't seen. A document locked with a real password can't be read, and malpeel says so
 - **Apps:** Android apps, browser extensions, Electron apps, programs packed with PyInstaller, NSIS installers
 - **Files hidden in other files:** a picture that is also a web page, zip or disk image, programs stuck after a picture, song or video, and programs stored in the pixels. Also undoes Base64, hex, compression and simple keys. It can't see data that was properly encrypted or spread out by a secret key (steghide, OutGuess), or hidden in the pixels of WebP, HEIC and AVIF pictures
 - **Archives:** zip, 7z, RAR, ISO, DMG, MSI, CAB, tar, deb, rpm and more, including ones locked with `infected` or `2026`

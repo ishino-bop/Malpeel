@@ -191,7 +191,7 @@ def advice(r):
                     "Sign out of all sessions everywhere. Stolen sessions can get past passwords and 2FA.",
                     "Watch your bank, email and other accounts for anything you don't recognize. If money is missing, call your bank right away.",
                     "Move any crypto to a brand-new wallet and replace API keys.",
-                    "Back up personal files only, then wipe the drive and reinstall the system from a USB made on a clean computer. A repair shop you trust can do this for you.",
+                    "Reinstall your operating system (Windows, macOS or Linux). Save only your own files first, wipe the drive, and install from a USB made on a clean computer. Cleaning alone is not enough for most malware. A repair shop you trust can do this for you.",
                     "If this is a work computer, tell your IT team before you wipe it."]}
     if r["verdict"] == "SUSPICIOUS":
         return {"Before you run it": ["Look the fingerprint up on VirusTotal.", "Download it again from the maker's own site and compare fingerprints.",

@@ -162,9 +162,12 @@ function drawMalware() {
   const list = (tag, L) => { const u = mk(tag); u.append(...L.map((x) => mk("li", x))); return u; };
   const box = ([h, L], tag) => { const d = mk("div"); d.className = "first"; d.append(mk("h2", h), list(tag, L)); return d; };
   const was = new Set([...document.querySelectorAll("#malwarebody details[open]")].map((d) => d.id));      // a language change keeps them open
-  $("malwarebody").replaceChildren(mk("h1", M.title), mk("p", M.lead), box(M.never, "ul"), box(M.first, "ol"), ...M.list.map(([id, name, is, signs, steps, others, enough]) => {
+  const how = mk("details"); how.id = "malware-reinstall"; how.open = was.has(how.id); how.append(mk("summary", M.os.how[0]), list("ul", M.os.how[1]));
+  $("malwarebody").replaceChildren(mk("h1", M.title), mk("p", M.lead), box(M.never, "ul"), box(M.first, "ol"), how, ...M.list.map(([id, name, is, signs, steps, others, enough]) => {
     const d = mk("details"); d.id = "malware-" + id; d.open = was.has(d.id);
-    d.append(mk("summary", name), mk("p", is), mk("h3", M.h.signs), mk("p", signs), mk("h3", M.h.steps), list("ol", steps), mk("h3", M.h.others), mk("p", others), mk("h3", M.h.enough), mk("p", enough));
+    const [need, why] = M.os.list[id], os = mk("p", why + " "), to = mk("a", M.os.how[0]); os.className = "reinstall " + need;
+    if (need !== "no") { to.href = "#malware-reinstall"; os.append(to); }
+    d.append(mk("summary", name), mk("p", is), mk("h3", M.os.q), os, mk("h3", M.h.signs), mk("p", signs), mk("h3", M.h.steps), list("ol", steps), mk("h3", M.h.others), mk("p", others), mk("h3", M.h.enough), mk("p", enough));
     return d;
   }), mk("p", M.checked));
 }
@@ -324,7 +327,7 @@ function addDetail(title, body) {
 }
 
 const WORDS = {
-  "KNOWN MALWARE": ["bad", "Known malware", "Delete it. If it was ever run, treat that PC as infected and change your passwords from another device."],
+  "KNOWN MALWARE": ["bad", "Known malware", "Delete it. If it was ever run, change your passwords from another device, then reinstall that computer's operating system."],
   "HIGHLY SUSPICIOUS": ["bad", "Highly suspicious", "Don't run this. Delete it unless you are sure what it is."],
   "SUSPICIOUS": ["warn", "Suspicious", "Some legitimate programs look like this too. Check the reasons and the lookups below."],
   "NOT FULLY CHECKED": ["warn", "Not fully checked", "Parts of this file could not be opened, so malpeel can't say it looks clean."],

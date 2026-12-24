@@ -270,6 +270,11 @@ class Deep:
                             self.add("System calls it hides", "Finds this call only while running" + (f": {w[1][0].lower() + w[1][1:]}" if w else ""), t, f, ln, s)
             for t in notes:
                 self.look(t, f, ln, s, did)
+        if any(re.search(r"; (?:GetProcAddress|dlsym)\b", l) for l in lines):      # the same, from the instructions, in case the rebuilt code lost the text
+            named = {x["detail"] for x in self.items.values() if x["section"] == "System calls it hides"}
+            for t in f["text"]:
+                if base(t) in API and t not in self.shown and not any(t in d for d in named):
+                    self.add("System calls it hides", "Finds this call only while running: " + API[base(t)][1][0].lower() + API[base(t)][1][1:], t, f, 0, "")
         if re.search(r"\b(?:connect|WSAConnect|bind|sendto|socket|WSASocket\w)\(", code):
             for ln, ip, port in sockaddr(st):
                 self.port(port, ip, f, ln, next((s for l, s, _ in st if l == ln), ""), code)

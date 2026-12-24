@@ -115,6 +115,7 @@ def identify(data, name, kind):
     if kind == "ole":
         return "msi" if ext in ("msi", "msp") or "_Tables".encode() in data[:0] or msi_clsid(data) else kind
     if kind in ("text", "unknown", "script"):
+        if re.search(rb"%PDF-\d\.\d", data[1:1100]) and re.search(rb"\d\s+obj\b", data[:200_000]): return "pdf"          # readers skip junk in front
         t = text_of(data[:20000])
         if data.startswith(b"{\\rt"):
             return "rtf"
@@ -155,10 +156,24 @@ def language(data, name):
     return next((lang for lang, p in SCRIPT_LOOK if re.search(p, t)), "unknown language")
 
 
+def salvage(f, limit):
+    """A damaged part still opens in many programs, so keep every byte that comes out. A wrong checksum must not hide the rest."""
+    f._expected_crc, out, n = None, [], 0
+    while n < limit:
+        try: b = f.read(min(65536, limit - n))
+        except (RuntimeError, NotImplementedError): raise                 # locked, or a method nobody here can read
+        except Exception as e:
+            if not n: raise zipfile.BadZipFile(str(e)[:80])
+            break
+        if not b: break
+        out.append(b); n += len(b)
+    return b"".join(out)
+
+
 def read_zip(data, name, limit=20_000_000):
     try:
         with zipfile.ZipFile(io.BytesIO(data)).open(name) as f:
-            return f.read(limit)
+            return salvage(f, limit)
     except (KeyError, zipfile.BadZipFile, RuntimeError, OSError, ValueError, NotImplementedError, EOFError, zlib.error):
         return b""
 
@@ -295,7 +310,7 @@ def vba_modules(ole):
     """Macro source from an OLE file: every stream that holds a compressed 'Attribute VB_' block."""
     src = []
     for path in ole.listdir():
-        if len(path) > 1 and path[-2].upper() == "VBA":
+        if len(path) > 1 and path[-2].upper() == "VBA" and path[-1].upper() not in ("DIR", "_VBA_PROJECT"):
             b = ole.openstream(path).read(20_000_000)
             for m in re.finditer(rb"\x01.\xb0?.?.?\0?Attribut", b, re.S):
                 code = vba_unpack(b[m.start():])
@@ -311,106 +326,20 @@ def macro_flags(mods, out):
     code = "\n".join(l for l in t.splitlines() if not l.startswith("Attribute "))
     if not code.strip():
         return
-    auto = re.search(r"(?i)\b(?:Auto_?Open|Auto_?Close|AutoExec|Document_Open|Document_Close|Workbook_Open|Workbook_Activate|\w+_Layout|\w+_Painted)\b", t)
-    act = re.search(r"(?i)\bShell\b|CreateObject|URLDownloadToFile|WScript|powershell|MSXML2|ADODB\.Stream|\bDeclare\s+(?:PtrSafe\s+)?(?:Function|Sub)|GetObject\(|\bEnviron", t)
+    import papers
+    auto, act = papers.AUTORUN.search(code), papers.ACTS.search(code)
     out["flags"].append((10, "Contains macros (small programs inside the document)", "document"))
+    weak = papers.WEAK.search(code)
     if auto and act:
-        out["flags"].append((55, f"Macro starts by itself ({auto.group()}) and can run or download things ({act.group()})", "document"))
+        out["flags"].append((55, f"Macro starts by itself ({auto.group()}) and can run or download things ({clean(act.group()).strip()})", "document"))
     elif act:
-        out["flags"].append((25, f"Macro can run or download things ({act.group()})", "document"))
+        out["flags"].append((25, f"Macro can run or download things ({clean(act.group()).strip()})", "document"))
+    elif weak:                                # everyday office macros do this too
+        out["flags"].append((15 if auto else 5, f"Macro uses other programs or Windows itself ({clean(weak.group())})" + (" and starts by itself" if auto else ""), "document"))
+    if auto and re.search(r"(?i)\.Variables\(|\.CustomDocumentProperties|\.Tag\b|\.Caption\b|StrReverse|\bXor\b|Chr[W$]?\(\s*\w+[(\s]", code) and act:
+        out["flags"].append((15, "The macro hides the command it runs", "document"))
+    papers.written(out, code, "macro")
     out["layers"].append(("Macro source code.bas", code.encode("utf-8")))
-
-
-def look_ole(data, name, out):
-    import olefile
-    with olefile.OleFileIO(io.BytesIO(data)) as ole:
-        mods = vba_modules(ole)
-        if mods:
-            macro_flags(mods, out)
-        elif any(p[-1].upper() == "_VBA_PROJECT" for p in ole.listdir()):
-            out["flags"].append((20, "Has a macro project whose source could not be read", "document"))
-        for p in ole.listdir():
-            if p[-1].lower().endswith("ole10native"):
-                b = ole.openstream(p).read(LIMIT)
-                m = re.search(rb"MZ|PK\x03\x04|%PDF|\x7fELF|L\0\0\0\x01\x14", b)
-                out["flags"].append((15, "Has a file attached inside the document", "document"))
-                out["layers"].append(("File attached inside the document", b[m.start():] if m else b))
-        if ole.exists("EncryptedPackage"):
-            out["missed"].append(["locked", name, 0])
-            out["flags"].append((10, "Password-protected, so the contents can't be checked", "document"))
-
-
-def look_office(data, name, out):
-    z = zipfile.ZipFile(io.BytesIO(data))
-    for n in z.namelist()[:2000]:
-        low = n.lower()
-        if low.endswith((".rels", ".xml")):
-            t = read_zip(data, n).decode("utf-8", "replace")
-            if low.endswith(".rels"):
-                for m in re.finditer(r"<Relationship\b[^>]*>", t):
-                    tag = m.group()
-                    if 'TargetMode="External"' in tag and (u := re.search(r'Target="([^"]+)"', tag)):
-                        kind = re.search(r'Type="[^"]*/(\w+)"', tag)
-                        kind = kind.group(1) if kind else "?"
-                        if kind in ("attachedTemplate", "oleObject", "frame", "externalLinkPath") and re.match(r"(?i)https?:|\\\\|file:|mhtml:", u.group(1)):
-                            out["flags"].append((45 if kind != "externalLinkPath" else 10, f"Loads outside content when opened ({kind}: {clean(u.group(1))[:80]})".replace("http", "hxxp").replace(".", "[.]"), "document"))
-            elif re.search(r"(?i)\bDDE(?:AUTO)?\b[^<]{0,200}(?:cmd|powershell|mshta|\.exe)", re.sub(r"<[^>]+>", "", t)):
-                out["flags"].append((50, "Uses a DDE field to start a program", "document"))
-            if "macrosheets/" in low:
-                out["flags"].append((25, "Has old-style Excel 4 macros, a common way to hide malware", "document"))
-        elif low.endswith("vbaproject.bin") or low.endswith(".bin") and "embeddings" in low or low.endswith((".doc", ".xls")):
-            look_ole(read_zip(data, n, LIMIT), n, out)
-        elif re.search(r"\.(?:exe|dll|js|vbs|ps1|bat|cmd|scr|hta|lnk|jar)$", low):
-            out["layers"].append((f"Stored in the document: {clean(n)}", read_zip(data, n, LIMIT)))
-
-
-def look_rtf(data, name, out):
-    if re.search(rb"\\objupdate|\\objautlink", data):
-        out["flags"].append((40, "Opens an embedded object by itself", "document"))
-    for m in list(re.finditer(rb"\\objdata[^0-9a-fA-F{}]*((?:[0-9a-fA-F\s]|\\[a-z]+\d*\s?){40,})", data))[:10]:
-        h = re.sub(rb"\\[a-z]+\d*|[^0-9a-fA-F]", b"", m.group(1))
-        b = bytes.fromhex(h[:len(h) // 2 * 2].decode())
-        out["flags"].append((15, "Has an embedded object", "document"))
-        if b"Equation" in b[:200]:
-            out["flags"].append((50, "Uses the old Equation Editor, a well-known attack method", "document"))
-        k = re.search(rb"MZ|\xd0\xcf\x11\xe0\xa1\xb1|PK\x03\x04", b)
-        out["layers"].append(("Object embedded in the document", b[k.start():] if k else b))
-
-
-def look_pdf(data, name, out):
-    parts, js = [data], []
-    for m in list(re.finditer(rb"stream\r?\n", data))[:5000]:
-        end = data.find(b"endstream", m.end())
-        raw = data[m.end():end if end > 0 else len(data)]
-        try:
-            b = zlib.decompressobj().decompress(raw, 20_000_000)
-        except zlib.error:
-            continue
-        if b[:2] == b"MZ" or b[:4] in (b"PK\x03\x04", b"\x7fELF"):
-            out["layers"].append(("File stored in the PDF", b))
-        elif re.search(rb"/(?:JavaScript|JS|Launch|URI|OpenAction|EmbeddedFile)\b", b):
-            parts.append(b)
-        elif re.search(rb"\b(?:app\.|this\.exportDataObject|util\.printf|eval\(|unescape\()", b):
-            js.append(b)
-    t = re.sub(rb"#([0-9a-fA-F]{2})", lambda m: bytes([int(m.group(1), 16)]), b"\n".join(parts))
-    has = lambda k: re.search(rb"/" + k + rb"\b", t)
-    if has(b"Launch"):
-        out["flags"].append((45, "Can start another program", "document"))
-    if has(b"JavaScript") or has(b"JS"):
-        out["flags"].append((25 if has(b"OpenAction") or has(b"AA") else 15, "Contains JavaScript" + (" that runs when opened" if has(b"OpenAction") else ""), "document"))
-        for m in re.finditer(rb"/JS\s*\(((?:[^()\\]|\\.){10,})\)", t):
-            js.append(re.sub(rb"\\([()\\])", rb"\1", m.group(1)))
-    if has(b"EmbeddedFile"):
-        out["flags"].append((10, "Has a file attached", "document"))
-    if js:
-        out["layers"].append(("JavaScript from the PDF.js", b"\n\n".join(js)[:5_000_000]))
-    links = sorted({clean(u.decode("latin-1")) for u in re.findall(rb"/URI\s*\(([^)]{4,500})\)", t)})
-    out["text"] = links
-    if links:
-        out["facts"].append(("Links", f"{len(links)} found"))
-    if re.search(rb"/Encrypt\b", data):
-        out["facts"].append(("Encrypted", "Some contents can't be read"))
-        out["missed"].append(["locked", name, 0])
 
 
 def look_lnk(data, name, out):
@@ -920,7 +849,7 @@ def look_email(data, out):
 
 
 def look(data, name, kind):
-    import hide
+    import codes, hide, papers
     kind = "unknown" if hide.GIFJS.match(data) else identify(data, name, kind)
     if kind in ("dmg", "iso", "text", "script") and hide.media(data): kind = "unknown"          # it starts as a picture, so it is one, and more
     out = {"kind": kind, "label": LABEL.get(kind, f"a {kind} file"), "facts": [], "flags": [], "layers": [], "text": [], "missed": [], "size": len(data)}
@@ -950,9 +879,14 @@ def look(data, name, kind):
             i = data.find(b"PK\x03\x04")
             if i > 0:
                 out["layers"].append(("The extension's files.zip", data[i:]))
-        elif (f := {"script": look_script, "ole": look_ole, "office": look_office, "rtf": look_rtf, "pdf": look_pdf, "lnk": look_lnk, "email": lambda d, n, o: look_email(d, o), "html": look_html,
+        elif (f := {"script": look_script, "ole": papers.look_ole, "office": papers.look_office, "rtf": papers.look_rtf, "pdf": papers.look_pdf, "lnk": look_lnk, "email": lambda d, n, o: look_email(d, o), "html": look_html,
                     "apk": look_apk, "extension": look_extension, "asar": look_asar}.get(kind)):
             f(data, name, out)
+        if kind == "html": papers.look_page(text_of(data), name, out)
+        elif kind in ("text", "script", "email"): papers.look_small(data, name, kind, out)
+        elif kind == "zip" and data[30:68] and b"mimetypeapplication/vnd.oasis.opendocument" in data[:120]: papers.look_open(data, out)
+        elif data[:16] == bytes.fromhex("e4525c7b8cd8a74daeb15378d02996d3"): papers.look_one(data, out)
+        elif kind == "unknown" and not hide.media(data) and codes.is_code(data): papers.raw_code(out, data, "file")
     except Exception as e:           # hostile files are often broken on purpose
         out["flags"].append((10, "Broken or unusual file structure", "structure"))
         out["facts"].append(("Could not fully read it", clean(e)[:150] or type(e).__name__))
