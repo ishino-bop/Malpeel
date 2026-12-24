@@ -155,7 +155,7 @@ def office_open(info, package, words=("VelvetSweatshop", "")):
     if len(body) > MOST: return None
     if (major, minor) == (4, 4):
         t = info[8:].decode("utf-8", "replace")
-        g = lambda tag: dict(re.findall(r'(\w+)="([^"]*)"', (re.search(rf"<(?:\w+:)?{tag}\b([^>]*)>", t) or [0, ""])[1]))
+        g = lambda tag: dict(re.findall(r'(?<!\w)(\w{1,60})="([^"]*)"', (re.search(rf"<(?:\w+:)?{tag}\b([^>]*)>", t) or [0, ""])[1]))
         kd, ek, un = g("keyData"), g("encryptedKey"), base64.b64decode
         spin, H = int(ek["spinCount"]), {"SHA1": hashlib.sha1, "SHA256": hashlib.sha256, "SHA384": hashlib.sha384, "SHA512": hashlib.sha512}[ek["hashAlgorithm"].replace("-", "")]
         if ek["cipherAlgorithm"] != "AES" or spin > 200_000: return None
@@ -196,7 +196,7 @@ def script_decode(t):
             if o < 128: i += 1
             out.append(chr(VBE[(o - 9) * 3 + int(TURN[(i - 1) % 64])]) if (o == 9 or 31 < o < 128) and c not in "<>@" else c)
         return "".join(out)
-    return re.sub(r"(?s)#@~\^[A-Za-z0-9+/=]{6}==(.*?)[A-Za-z0-9+/=]{6}==\^#~@", one, t)
+    return re.sub(r"(?s)#@~\^[A-Za-z0-9+/=]{6}==((?:(?!#@~\^).)*?)[A-Za-z0-9+/=]{6}==\^#~@", one, t)
 
 
 # ---------- raw machine code ----------
@@ -228,7 +228,7 @@ def code_in_text(t):
     """Machine code written out as numbers in a script, macro or page: %u9090, \\x90, 0x90, or a plain list of numbers."""
     for m in list(re.finditer(r"(?:%u[0-9a-fA-F]{4}|\\u[0-9a-fA-F]{4}){20,}", t))[:10]:
         yield b"".join(struct.pack("<H", int(x, 16)) for x in re.findall(r"[%\\]u([0-9a-fA-F]{4})", m[0]))
-    for m in list(re.finditer(r"(?:(?:\\x|%)[0-9a-fA-F]{2}(?:[\"']\s*[+&.\\_]*\s*[\"'])?){40,}", t))[:10]:
+    for m in list(re.finditer(r"(?:(?:\\x|%)[0-9a-fA-F]{2}(?:[\"']\s{0,20}[+&.\\_]{0,4}\s{0,20}[\"'])?){40,}", t))[:10]:
         yield bytes(int(x, 16) for x in re.findall(r"(?:\\x|%)([0-9a-fA-F]{2})", m[0]))
     for m in list(re.finditer(r"(?:(?:0x|&[hH])[0-9a-fA-F]{1,2}\s*,[\s_]*){40,}(?:0x|&[hH])[0-9a-fA-F]{1,2}", t))[:10]:
         yield bytes(int(x, 16) for x in re.findall(r"(?:0x|&[hH])([0-9a-fA-F]{1,2})", m[0]))

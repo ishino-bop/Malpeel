@@ -1,12 +1,12 @@
 """Files that make a computer do something without looking like a program: start-up jobs, project files, settings, saved Python data and AI models."""
-import base64, html, io, json, plistlib, re, struct
+import html, io, json, plistlib, re
 from papers import IP, clean, flag, layer, shown
 
 GET = r"(?:curl|wget|fetch|aria2c|lwp-download)\b"
 SHELL = r"(?:sudo\s+)?(?:/(?:usr/)?bin/)?(?:env\s+)?(?:ba|z|da|k|a)?sh\b|python[\d.]*|perl|ruby|node|php"
 RISKY = [(re.compile(p, re.I | re.S), n) for p, n in (
     (rf"{GET}[^|\n;]{{0,400}}\|\s*(?:base64[^|\n]{{0,40}}\|\s*)?(?:{SHELL})", "downloads something and runs it straight away"),
-    (rf"(?:{SHELL})\s+(?:-c\s+)?[\"'<(]*\s*[$<`]\(?\s*{GET}", "downloads something and runs it straight away"),
+    (rf"(?:{SHELL})[ \t]{{1,9}}(?:-c[ \t]{{1,9}})?[\"'<(]{{0,3}}[ \t]{{0,9}}[$<`]\(?[ \t]{{0,9}}{GET}", "downloads something and runs it straight away"),
     (rf"{GET}[^\n;&]{{0,400}}(?:&&|;|\n)\s*(?:sudo\s+)?(?:chmod\s+[+\w]{{1,9}}\s|(?:ba)?sh\s|\./)", "downloads a program and starts it"),
     (r"(?:powershell|pwsh)[^\n]{0,600}(?:DownloadString|DownloadFile|\bIEX\b|Invoke-Expression|FromBase64String|\s-e(?:nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{20})", "runs hidden PowerShell that downloads or unpacks code"),
     (r"DownloadString\s*\(|FromBase64String\s*\([^\n]{0,400}(?:IEX|Invoke-Expression|\.Invoke)", "runs PowerShell that downloads or unpacks code"),
@@ -87,12 +87,12 @@ def look_text(data, name, kind, out):
     if base in ("setup.py", "conftest.py", "__init__.py", "sitecustomize.py") or base.endswith("setup.py") or ext == "pth" and "import" in head: judge(out, [t], "As soon as this Python package is installed or loaded,", "py")
     if "dockerfile" in base or "containerfile" in base or re.match(r"(?i)(?:\s{0,200}#[^\n]*\n){0,50}\s{0,200}FROM\s+\S+", head) and re.search(r"(?im)^[ \t]*(?:RUN|COPY|CMD)\s", head):
         judge(out, re.findall(r"(?im)^[ \t]*(?:RUN|CMD|ENTRYPOINT)\s+(.+)$", re.sub(r"\\\r?\n", " ", t)), "While this container is built or started,", points=45, project=True)
-    if "makefile" in base or ext == "mk": judge(out, re.findall(r"(?m)^\t[@+-]*(.+)$", t) + re.findall(r"\$\(shell\s+(.{1,2000}?)\)\s*$", t, re.M), "When this project is built,", points=45, project=True)
+    if "makefile" in base or ext == "mk": judge(out, re.findall(r"(?m)^\t[@+-]*(.+)$", t) + re.findall(r"\$\(shell[ \t]([^\n]{1,2000}?)\)[ \t]{0,50}$", t, re.M), "When this project is built,", points=45, project=True)
     if ext in ("yml", "yaml"):
         steps = yaml_steps(t)
         judge(out, steps, "When this build job runs,", points=60 if re.search(r"(?m)^[ \t]*(?:on|jobs)\s*:", t) else 45, project=True)
         if re.search(r"pull_request_target", t) and re.search(r"github\.event\.pull_request\.head|github\.head_ref", t): flag(out, 10, "This GitHub workflow runs a stranger's code with the project's own rights")
-    if ext in ("csproj", "vbproj", "proj", "targets", "props", "vcxproj", "fsproj") or re.search(r"<Project\b[^>]*(?:msbuild|ToolsVersion|Sdk=)", head):
+    if ext in ("csproj", "vbproj", "proj", "targets", "props", "vcxproj", "fsproj") or re.search(r"<Project\b[^<>]{0,1000}(?:msbuild|ToolsVersion|Sdk=)", head):
         judge(out, [html.unescape(x) for x in re.findall(r"(?is)<Exec\b[^>]{0,200}?\bCommand\s*=\s*\"([^\"]{1,20000})\"", t)] + [html.unescape(x) for x in re.findall(r"(?is)<(?:Pre|Post)(?:Build|Link)Event[^>]*>(?:\s*<Command>)?([^<]{4,20000})", t)], "As soon as this project is built,", "bat")
         if re.search(r"(?i)CodeTaskFactory|RoslynCodeTaskFactory", t) and re.search(r"(?i)VirtualAlloc|CreateThread|FromBase64String|DllImport", t): flag(out, 60, "This project file carries hidden code that runs when it is built")
     if ext in ("json", "code-workspace") and re.search(r'"runOn"\s*:\s*"folderOpen"', t): judge(out, [m.encode().decode("unicode_escape", "replace") if "\\" in m else m for m in re.findall(r'"command"\s*:\s*"((?:[^"\\]|\\.)*)"', t)], "As soon as this folder is opened in VS Code,")
@@ -147,7 +147,7 @@ def registry(t, out):
     if cmds:
         out["facts"].append(("Starts with Windows", clean("; ".join(cmds))[:300]))
         judge(out, cmds, "These settings start something with Windows, and", "bat")
-        if any(re.search(r"(?i)\\(?:temp|public|perflogs)\\[^\"]+\.(?:exe|dll|js|vbs|bat|scr|hta)", c) for c in cmds): flag(out, 35, "Starts a program from a temporary folder with Windows")
+        if any(re.search(r"(?i)\\(?:temp|public|perflogs)\\[^\"\n]{1,260}\.(?:exe|dll|js|vbs|bat|scr|hta)", c) for c in cmds): flag(out, 35, "Starts a program from a temporary folder with Windows")
 
 
 def remote(t, out):

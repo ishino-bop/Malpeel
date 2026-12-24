@@ -78,3 +78,20 @@ def test_a_hidden_call_is_named_even_if_the_rebuilt_code_loses_its_text(tmp_path
     monkeypatch.setattr(readcode, "add_text_notes", lambda p, c: c)
     f, _ = scan("x86_64-w64-mingw32-gcc", "windows_behaviors.c", tmp_path, "-O2", "-lws2_32", "-lwininet", "-lcrypt32")
     assert has(f, "System calls it hides", "WriteProcessMemory")
+
+
+@needs_engine
+def test_two_threads_reading_one_function_lose_nothing(tmp_path):
+    """The list of final jumps was once emptied while another thread was using it, and one in hundreds of deep scans lost a finding."""
+    import deep, readcode
+    exe = tmp_path / "a.exe"
+    subprocess.run(["x86_64-w64-mingw32-gcc", "-w", "-s", "-O2", str(HERE / "windows_behaviors.c"), "-o", str(exe), "-lws2_32", "-lwininet", "-lcrypt32"], check=True)
+    d = deep.Deep(exe.read_bytes(), "a", m.API_GROUP, m.WEIGHT, m.TEXT, None)
+    f = next(f for f in d.all if "WriteProcessMemory" in f["text"])
+    readcode.instructions(d.prog, f)
+
+    class Watch(dict):
+        def __setitem__(self, k, v):
+            assert k != "tails" or v, "the list was emptied in place"
+            super().__setitem__(k, v)
+    readcode.instructions(d.prog, Watch(f))

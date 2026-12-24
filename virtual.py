@@ -66,7 +66,7 @@ def page_info(t, name=""):
     return scripts, {"ids": ids, "name": name}
 
 
-LABEL = {"marks": "Marks the computer so only one copy runs", "connect": "Contacts a server", "goes": "Sends you to another page", "clipboard": "Puts text on your clipboard", "command": "Starts a program or command", "node-command": "Starts a program or command", "file": "Saves a file (kept in the sealed folder)",
+LABEL = {"tampers": "Tampers with the VM", "marks": "Marks the computer so only one copy runs", "connect": "Contacts a server", "goes": "Sends you to another page", "clipboard": "Puts text on your clipboard", "command": "Starts a program or command", "node-command": "Starts a program or command", "file": "Saves a file (kept in the sealed folder)",
          "download": "Downloads a file by itself", "builds": "Builds a file inside the page", "registry": "Changes the Windows registry", "startup": "Sets itself up to start again", "deletes": "Deletes a file", "reads": "Reads", "asks": "Asks for permission", "wallet": "Contacts your crypto wallet",
          "calls": "System call", "sends": "Tried to send data out", "hidden": "Looks up a system call only while running", "checks": "Checks", "waits": "Waits before acting", "listens": "Waits for others to connect in", "patches": "Changes Windows in memory", "popup": "Shows a message", "uses": "Uses", "worker": "Starts a background script", "note": "Note", "error": "Note"}
 
@@ -88,15 +88,15 @@ def judge(events, out, windows=False, bad_hosts=None):
         if kind in ("unpacks", "writes"):
             if len(d) > 60 and d not in unpacked and len(unpacked) < 8:
                 unpacked.append(d)
-                out["layers"].append(("Code it unpacked while running." + ("html" if re.search(r"(?i)<\w+[^>]*>", d) and kind == "writes" else "js"), d.encode("utf-8", "replace")))
+                out["layers"].append(("Code it unpacked while running." + ("html" if re.search(r"(?i)<\w{1,30}[^<>]{0,2000}>", d) and kind == "writes" else "js"), d.encode("utf-8", "replace")))
             continue
         if kind in ("connect", "goes"):
-            u = re.search(r"[a-z][\w+.-]*://[^\s]+", d, re.I)
+            u = re.search(r"(?<![\w+.-])[a-z][\w+.-]{0,30}://[^\s]+", d, re.I)
             level, note = rate(u.group(), bad_hosts) if u else ("unknown", "")
             out.setdefault("contacts", []).append((u.group() if u else d, level, note))
             if level == "bad":
                 fl.append((40, f"In the virtual run it contacted a dangerous address: {note}", "virtual"))
-            if re.search(r"sending:.*(?i:passw|cookie|token|seed|card)", d):
+            if re.search(r"(?i)passw|cookie|token|seed|card", d.partition("sending:")[2]):
                 level = "bad"
                 fl.append((35, "In the virtual run it tried to send login or card details", "virtual"))
         elif kind == "clipboard":
@@ -129,6 +129,10 @@ def judge(events, out, windows=False, bad_hosts=None):
             fl.append((40 if level == "bad" else 15, "In the virtual run it contacted a crypto wallet", "virtual"))
         elif kind == "asks":
             level = "warn"
+        elif kind == "tampers":
+            level = "bad"
+            fl.append((35, "In the virtual run it broke the tools that watch it", "virtual"))
+            out.setdefault("missed", []).append(["wrecked", "", 0])
         rows.append({"kind": kind, "what": LABEL.get(kind, kind), "detail": d[:400], "level": level, "note": note})
     # The same reason counts once, however often it happened.
     seen, keep = set(), []
@@ -149,7 +153,7 @@ def judge_program(events, bad_hosts=None):
     for kind, d in events:
         level, note = "info", ""
         if kind == "connect":
-            u = re.search(r"[a-z]+://\S+", d)
+            u = re.search(r"(?<![a-z])[a-z]{1,20}://\S+", d)
             level, note = rate(u.group(), bad_hosts) if u else ("unknown", "")
             contacts.append((u.group() if u else d, level, note))
             if level == "bad":

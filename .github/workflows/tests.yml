@@ -34,6 +34,8 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q 7zip gcc-mingw-w64-x86-64
       - run: pip install -q -r requirements.txt pytest pyyaml playwright==1.63.0 && python -m playwright install --with-deps ${{ matrix.engine }}
       - run: mkdir -p site && python tools/update_db.py site/db.json && tools/build_site.sh
+      - name: Scripts that attack the VM
+        run: node tests/script_vm_check.mjs
       - run: python tests/browser_check.py ${{ matrix.engine }}
       - name: Files that attack the scanner
         run: python tests/attack_check.py ${{ matrix.engine }} web

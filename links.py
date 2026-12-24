@@ -28,6 +28,12 @@ def near(a, b):
     return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:] or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
 
 
+def host_of(url):
+    """The host in a link, or "" when the link is broken. A broken link must never stop a scan."""
+    try: return urlsplit(url).hostname or ""
+    except ValueError: return ""
+
+
 def check(url, bad_hosts=None):
     """{"verdict", "score", "host", "owner", "why": [(points, reason)]}"""
     raw, why = url.strip().strip("<>\"'"), []
@@ -93,8 +99,8 @@ def check(url, bad_hosts=None):
         why.append([10, "The site name uses pressure words such as login or verify"])
     if u.scheme.lower() == "http" and why and not bare:
         why.append([5, "It isn't encrypted (http)"])
-    if (m := re.search(r"(?i)[?&](?:url|redirect|next|goto|target|dest|u)=(https?[^&]+)", raw)) and owner(urlsplit(unquote(m.group(1))).hostname or "") != own:
-        why.append([15, f"It passes you on to another site: {urlsplit(unquote(m.group(1))).hostname}"])
+    if (m := re.search(r"(?i)[?&](?:url|redirect|next|goto|target|dest|u)=(https?[^&]+)", raw)) and owner(to := host_of(unquote(m.group(1)))) != own:
+        why.append([15, f"It passes you on to another site: {to or 'a broken address'}"])
     s = min(100, sum(w[0] for w in why))
     return {"verdict": "HIGHLY SUSPICIOUS" if s >= 60 else "SUSPICIOUS" if s >= 30 else "NOTHING OBVIOUS", "score": s, "host": shown, "owner": owner(shown), "why": sorted(why, key=lambda x: -x[0])}
 
@@ -108,10 +114,16 @@ def look_email(data, out, bad_hosts=None):
     """Facts, flags and attachments from a saved email."""
     m = email.message_from_bytes(data, policy=email.policy.default)
     clean = lambda s: "".join(c if c.isprintable() else "?" for c in str(s or ""))[:300]
-    name, addr = email.utils.parseaddr(clean(m["From"]))
-    reply = email.utils.parseaddr(clean(m["Reply-To"]))[1]
+
+    def field(k):                                # a broken line in the mail must not stop the other checks
+        try: return clean(m[k])
+        except Exception:
+            x = re.search(rb"(?im)^" + k.encode() + rb":[ \t]*([^\r\n]{0,600})", data[:200_000])
+            return clean(x[1].decode("latin-1")) if x else ""
+    name, addr = email.utils.parseaddr(field("From"))
+    reply = email.utils.parseaddr(field("Reply-To"))[1]
     dom = addr.rsplit("@", 1)[-1].lower()
-    out["facts"] += [("From", f"{name} <{addr}>"), ("Subject", clean(m["Subject"])), ("Date", clean(m["Date"]))]
+    out["facts"] += [("From", f"{name} <{addr}>"), ("Subject", field("Subject")), ("Date", field("Date"))]
     fl = out["flags"]
     for b, good in BRANDS.items():
         if re.search(rf"(?i)\b{b}\b", name) and owner(dom) not in good.split():
@@ -130,18 +142,19 @@ def look_email(data, out, bad_hosts=None):
     for p in m.walk():
         if p.is_multipart():
             continue
-        fn = p.get_filename()
-        try:
-            body = p.get_payload(decode=True) or b""
-        except (ValueError, LookupError):
-            body = b""
+        try: fn = p.get_filename()
+        except Exception: fn = "attachment with a broken name"
+        try: body = p.get_payload(decode=True) or b""
+        except Exception: body = str(p.get_payload()).encode("utf-8", "replace")
         if fn:
             out["layers"].append((clean(fn), body))
             continue
-        t = body.decode(p.get_content_charset() or "utf-8", "replace") if p.get_content_maintype() == "text" else ""
+        try: t = body.decode(p.get_content_charset() or "utf-8", "replace") if p.get_content_maintype() == "text" else ""
+        except Exception:                        # an alphabet that doesn't exist: mail programs show the text anyway
+            t = body.decode("utf-8", "replace")
         if p.get_content_subtype() == "html":
-            for h, label in re.findall(r"(?is)<a\b[^>]{0,2000}?href\s*=\s*[\"']([^\"']{4,2000})[\"'][^>]{0,2000}>(.{0,500}?)</a", t):
-                links.append((html.unescape(h), re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]*>", "", label))).strip()))
+            for h, label in re.findall(r"(?is)<a\b[^>]{0,2000}?href\s*=\s*([\"'][^\"']{4,2000}[\"']|[^\s\"'<>]{4,2000})[^>]{0,2000}>(.{0,500}?)</a", t):
+                links.append((html.unescape(h.strip("\"'")), re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^<>]*>", "", label))).strip()))
             t = html.unescape(re.sub(r"(?s)<[^>]{0,3000}>", " ", t))
         links += [(u, "") for u in re.findall(r"https?://[^\s\"'<>)]{4,500}", t)]
         text += t + "\n"
@@ -151,7 +164,7 @@ def look_email(data, out, bad_hosts=None):
             continue
         seen.add(u)
         c = check(u, bad_hosts)
-        said = re.search(r"(?i)\b(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b", label)
+        said = re.search(r"(?i)(?<![a-z0-9.-])(?:https?://)?((?:[a-z0-9-]{1,63}\.){1,10}[a-z]{2,24})\b", label[:2000])
         if said and owner(said.group(1).lower()) != c["owner"] and c["owner"]:
             fl.append((45, f"A link says {said.group(1)} but goes to {c['owner']}", "email"))
         if c["score"] >= 30 and (worst is None or c["score"] > worst["score"]):

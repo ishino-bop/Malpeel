@@ -10,7 +10,7 @@ def read(text):
     LIST.clear()
     n = {}
     for l in text.splitlines()[:50_000]:
-        x = re.sub(r"\s+(?:#|//|;).*$", "", l).strip().strip("\"',;")
+        x = re.split(r"\s(?:#|//|;)", l[:2000], maxsplit=1)[0].strip().strip("\"',;")
         if not x or x[0] in "#;" or x.startswith("//"): continue
         x = re.sub(r"(?i)^hxxp", "http", x.replace("[.]", ".").replace("(.)", ".").replace("[dot]", ".").replace("[:]", ":").replace("[@]", "@"))
         kind = {32: "md5", 40: "sha1", 64: "sha256"}[len(x)] if re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", x) else "address" if re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?", x) else "website" if re.fullmatch(r"(?i)(?:https?://\S+|(?:[\w-]+\.)+[a-z]{2,24})", x) else "word"

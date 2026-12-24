@@ -156,6 +156,53 @@ def language(data, name):
     return next((lang for lang, p in SCRIPT_LOOK if re.search(p, t)), "unknown language")
 
 
+def repaired(data):
+    """Word, Excel and most archive programs open a zip whose list of contents is broken: they go by the marks in front of each file.
+    Attackers damage that list on purpose, because many scanners then see nothing. Answers a clean copy, or None when nothing was wrong."""
+    at = data.find(b"PK\3\4", 0, 1 << 20)
+    if at < 0 or at and data[:2] in (b"MZ", b"\x7fE") or len(data) > 200_000_000: return None
+    listed = None
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            listed = z.infolist()
+            shift = z.start_dir and min((i.header_offset for i in listed), default=0)
+            if listed and all(data[i.header_offset:i.header_offset + 4] == b"PK\3\4" for i in listed[:3000]) and shift >= 0: return None
+    except Exception: pass                                 # that is why we are here
+    if at and listed is None and not re.match(rb"PK", data[at:at + 2]): return None
+    out, n, spent, seen = io.BytesIO(), 0, 0, set()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as new:
+        while at >= 0 and n < 3000 and spent < 200_000_000:
+            h = data[at:at + 30]
+            if len(h) < 30: break
+            flags, how, packed, size, ln, extra = *struct.unpack("<HH", h[6:10]), *struct.unpack("<II", h[18:26]), *struct.unpack("<HH", h[26:30])
+            name, start = data[at + 30:at + 30 + ln], at + 30 + ln + extra
+            body, end = b"", start
+            if ln and ln < 2000 and not flags & 1:
+                if how == 8:
+                    d = zlib.decompressobj(-15)
+                    try: body = d.decompress(data[start:], 60_000_000)
+                    except zlib.error: body = read_until_broken(data[start:start + 20_000_000])
+                    end = len(data) - len(d.unused_data) if d.eof else start
+                elif how == 0:
+                    stop = data.find(b"PK", start)
+                    while stop >= 0 and data[stop + 2:stop + 4] not in (b"\3\4", b"\1\2", b"\5\6", b"\7\b"): stop = data.find(b"PK", stop + 2)
+                    end = start + packed if packed and start + packed <= len(data) else stop if stop > 0 else len(data)
+                    body = data[start:end]
+                t = name.decode("utf-8" if flags & 0x800 else "cp437", "replace").replace("\0", "")
+                if t and t not in seen and (body or not t.endswith("/")):
+                    seen.add(t); new.writestr(t, body); n += 1; spent += len(body)
+            at = data.find(b"PK\3\4", max(end, at + 4))
+    return out.getvalue() if n else None
+
+
+def read_until_broken(b):
+    d, out = zlib.decompressobj(-15), []
+    try:
+        for i in range(0, len(b), 512): out.append(d.decompress(b[i:i + 512]))
+    except zlib.error: pass
+    return b"".join(out)
+
+
 def salvage(f, limit):
     """A damaged part still opens in many programs, so keep every byte that comes out. A wrong checksum must not hide the rest."""
     f._expected_crc, out, n = None, [], 0
@@ -225,7 +272,7 @@ def tidy_script(t):
             pass
         return m.group()
     marks = len(re.findall(r"(?<=[A-Za-z])[`^](?=[A-Za-z])", t))
-    sets = dict(re.findall(r'(?im)^\s*@?set\s+"?([A-Za-z_]\w*)=([^"\r\n&|]{1,200})"?\s*$', t))
+    sets = dict(re.findall(r'(?im)^[ \t]*@?set[ \t]+"?([A-Za-z_]\w*)=([^"\r\n&|]{1,200})"?\s*$', t))
     for _ in range(6):
         old = t
         t = re.sub(r"(?<=[A-Za-z])`(?=[A-Za-z])", "", t)
@@ -266,7 +313,7 @@ def look_script(data, name, out):
     if virtual.RUN and len(t) < 20_000_000 and (lang == "JavaScript" or lang in ("HTA", "Windows Script")):
         scripts, page = virtual.page_info(t, clean(name)) if lang != "JavaScript" else ([t], {"name": clean(name)})
         if scripts:
-            virtual.judge(virtual.RUN(scripts, page), out, not re.search(r"\brequire\(|\bmodule\.exports|^\s*import\s", t, re.M), bad_list())
+            virtual.judge(virtual.RUN(scripts, page), out, not re.search(r"\brequire\(|\bmodule\.exports|^[ \t]*import\s", t, re.M), bad_list())
     if len(t) > ROOM and condense(t)[1]:
         out["missed"].append(["long", name, 0])
     if (c := tidy_script(t)):
@@ -614,7 +661,7 @@ def macho(data):
             o, s = struct.unpack("<II", c[8:16])
             sig = data[o:o + s]
             r["signed"], r["adhoc"] = True, len(sig) < 200 or b"Apple Root CA" not in sig and b"Developer ID" not in sig
-            m = re.search(rb"<plist.*?</plist>", sig, re.S)
+            m = re.match(rb"<plist.*?</plist>", sig[max(sig.find(b"<plist"), 0):][:2_000_000], re.S)
             r["entitlements"] = m.group().decode("utf-8", "replace") if m else ""
         i += size
     r["entry"] += base

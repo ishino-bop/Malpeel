@@ -43,6 +43,7 @@ Nothing you scan runs directly on your computer. Windows programs, web pages and
 - **Set-up and project files:** scheduled tasks, cron, Linux services, Mac launch agents, registry files, npm and Python packages, Dockerfiles, Makefiles, GitHub workflows, VS Code tasks, Git, SSH and VPN settings, remote desktop files, Apple profiles and hosts files. Honest ones that install tools from a named, secure site stay clean
 - **AI models and saved Python data:** pickle and PyTorch files that run code when opened. They are read, never loaded
 - **Captured network traffic** (pcap, pcapng): who was contacted, checked against the threat list and network rules, with downloads put back together and scanned
+- **Files damaged on purpose:** Word and archive files with a broken list of contents, which many scanners can't open but Office repairs. malpeel repairs a copy and reads it
 - **Your own hunt list:** paste fingerprints, websites, addresses or words, and every file or folder is searched for them, hidden parts included
 - **Private data:** says when a file holds passwords, keys or card numbers, without showing them
 - **Apps:** Android apps, browser extensions, Electron apps, programs packed with PyInstaller, NSIS installers

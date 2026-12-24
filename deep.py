@@ -2,7 +2,7 @@
 
 Slow on purpose. Nothing is run. Each finding points at a function and a line, so a person can check it.
 """
-import re, struct
+import re
 
 UNLOCKED = "**This is only the outer wrapper.** It unlocked itself on the VM, and the program that was hidden inside is checked separately in this report."
 WRAPPED = ("**This program is packed, so only its outer wrapper could be read.** The real code is locked inside. A short or clean list here is not good news. "
@@ -120,7 +120,7 @@ def built_text(st):
     """Text put together piece by piece on the stack, a common way to hide it from plain text searches."""
     out, run, start, wide = [], "", 0, 0
     for ln, s, _ in st + [(0, "", [])]:
-        m = re.fullmatch(r"(?:\*?\(?[\w *]*\)?)?[\w\[\].]*(?:Stack|local|acStack|auStack|axStack)\w*(?:\[[\w]+\])?(?:\._\d+_\d+_)? = (?:\([\w *]+\))?(" + NUM + r"|'(?:[^'\\]|\\.)');", s)
+        m = re.fullmatch(r"(?:\*?\(?[\w *]*\)?)?[\w\[\].]*(?:Stack|local|acStack|auStack|axStack)\w*(?:\[[\w]+\])?(?:\._\d+_\d+_)? = (?:\([\w *]+\))?(" + NUM + r"|'(?:[^'\\]|\\.)');", s[:600])
         t = None
         if m:
             v = m.group(1)
@@ -135,7 +135,7 @@ def built_text(st):
                     if not any(b[1::2]) and len(w) > 1 and all(32 <= c < 127 for c in w):
                         t = w.decode()
         if t is None:
-            if len(run) >= 5 and re.search(r"[A-Za-z]{3}|\d+\.\d+", run) and len(set(run)) > 3:
+            if len(run) >= 5 and re.search(r"[A-Za-z]{3}|\d\.\d", run) and len(set(run)) > 3:
                 out.append((start, run))
             run = ""
         else:
@@ -220,7 +220,7 @@ class Deep:
         """Addresses are judged one by one. Everything else is judged by what it does."""
         if section in ("Web and server addresses", "Outgoing connections") and re.search(r"\w\.\w", detail) and not detail.startswith("using"):
             import virtual
-            got = virtual.rate(re.search(r"[^\s;]*\w\.\w[^\s;]*", detail).group(), self.bad_hosts)[0]
+            got = virtual.rate(next(x for x in re.split(r"[\s;]+", detail) if re.search(r"\w\.\w", x)), self.bad_hosts)[0]
             return {"bad": "bad", "warn": "warn", "known": "info"}.get(got, "warn")
         return level(what)
 

@@ -390,6 +390,39 @@ def full():
 
 
 def analyze(data, name, depth=0):
+    """Scan one file. Whatever goes wrong inside, there is always an answer, and it keeps what was found up to then."""
+    so_far = []
+    try:
+        import formats
+        if data[:4] == b"PK\3\4":
+            if (mended := formats.repaired(data)):
+                so_far.append({"points": 20, "reason": "Its list of contents is damaged, which hides it from many scanners. Office and archive programs still repair and open it", "check": "disguise"})
+                return take_apart(mended, name, depth, so_far, data)
+        return take_apart(data, name, depth, so_far)
+    except unlock_breach():
+        raise
+    except Exception as e:                       # a file made to trip one part of the scanner must not get away without a result
+        r = take_apart(b"", name, max(depth, 1), [])
+        r.update(size=len(data), sha256=hashlib.sha256(data).hexdigest(), sha1=hashlib.sha1(data, usedforsecurity=False).hexdigest(), md5=hashlib.md5(data, usedforsecurity=False).hexdigest(), real_type=kind_of(data), label="a file that stopped the scan early")
+        r["why"] = sorted(so_far + [{"points": 10, "reason": "Part of the scan failed on this file, so it was not fully checked", "check": "structure"}], key=lambda w: -w["points"])
+        r["score"] = min(100, sum(w["points"] for w in r["why"]))
+        r["notes"].append(f"The scan stopped early: {clean(type(e).__name__ + ': ' + str(e))[:150]}")
+        r["missed"] = [["broken", clean(name)[-120:], 0]]
+        r["verdict"] = "HIGHLY SUSPICIOUS" if r["score"] >= 60 else "SUSPICIOUS" if r["score"] >= 30 else "NOT FULLY CHECKED"
+        r["checks"] = check_list(r, False)
+        import insight, setups
+        r["advice"] = insight.advice(r)
+        if depth: return r
+        r["services"], r["engines"], r["weak"] = insight.service_checklists(r), engine_list(r), []
+        return setups.cover(r)
+
+
+def unlock_breach():
+    import unlock
+    return unlock.Breach
+
+
+def take_apart(data, name, depth, why, whole=None):
     if depth == 0:
         import setups
         WORK.update(files=0, bytes=0, vouched=[])
@@ -398,10 +431,10 @@ def analyze(data, name, depth=0):
     WORK["bytes"] += len(data)
     if depth == 0:
         PROGS.clear()
-    r = {"name": clean(name), "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-         "sha1": hashlib.sha1(data, usedforsecurity=False).hexdigest(), "md5": hashlib.md5(data, usedforsecurity=False).hexdigest(),
+    r = {"name": clean(name), "size": len(whole or data), "sha256": hashlib.sha256(whole or data).hexdigest(),
+         "sha1": hashlib.sha1(whole or data, usedforsecurity=False).hexdigest(), "md5": hashlib.md5(whole or data, usedforsecurity=False).hexdigest(),
          "real_type": kind_of(data), "entropy": round(entropy(data), 2), "notes": []}
-    score, why, matches = 0, [], []
+    score, matches = sum(w["points"] for w in why), []
 
     def add(points, reason, check):
         nonlocal score
@@ -583,7 +616,7 @@ def analyze(data, name, depth=0):
             if heavy:
                 add(min(40, sum(ABILITY_RISK[g] for g in heavy)), "Code has abilities common in malware: " + ", ".join(f["name"] for f in r["abilities"] if f["group"].startswith(tuple(heavy)))[:300], "abilities")
     hit = next((DB["hashes"][r[k][:32]] for k in ("sha256", "sha1", "md5") if r[k][:32] in DB["hashes"]), None)
-    if hit and not any(m["strength"] == "exact" for m in matches):
+    if hit:
         name, src, seen = (clean(x) for x in hit[:3])
     if hit and len(hit) > 3 and hit[3] == "driver":
         add(45, f"{name}: a real driver with a known hole that attackers use to switch off security software", "driver")
@@ -659,6 +692,7 @@ def analyze(data, name, depth=0):
         elif worst and worst["score"] >= 30 and re.search(r"hidden in |^(?:Attached|Stored in|The real document|Command inside|Raw machine)", worst["how"]):
             add(30, f"What is hidden inside looks bad too: {worst['how']}", "hidden")
 
+    if whole is not None: look.setdefault("missed", []).append(["broken", name, 0])          # a repaired copy may lack something
     missed = list(look.get("missed", []))                 # what this scan could not open. Never call a file clean while hiding this
     if r["real_type"] in ZIPS or r["real_type"] in formats.ARCHIVES:
         r["contents"] = []

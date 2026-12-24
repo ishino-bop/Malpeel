@@ -775,7 +775,7 @@ class Machine:
         self.calls += 1
         self.counts[n] = self.counts.get(n, 0) + 1
         if len(self.calllog) < 4000 and self.counts[n] <= 50:
-            self.calllog.append([s[0], n])          # the whole call sequence, in order, for professional eyes
+            self.calllog.append([s[0][:120], n[:200]])          # the whole call sequence, in order, for professional eyes
         if self.calls > CALLS:
             raise Stop("it made too many calls")
         if n in ("_initterm", "_initterm_e"):
@@ -1318,7 +1318,7 @@ class Windows:
     # things that would touch the outside world: written down, never done
     def x_CreateFile(m, a, T, w):
         n = T(0)
-        if re.search(r"(?i)\\\\\.\\(?:VBox|vmci|HGFS|pipe\\VBox)|vbox\w*\.sys|vmmouse|vmhgfs", n):
+        if re.search(r"(?i)\\\\\.\\(?:VBox|vmci|HGFS|pipe\\VBox)|vbox\w{0,20}\.sys|vmmouse|vmhgfs", n):
             m.log("checks", f"for a virtual machine: {n}"); m.err = 2; return -1
         m.handles += 4; m.names[m.handles] = n
         write, k = a(1) & 0x40000000 or a(4) in (1, 2), n.lower()

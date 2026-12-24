@@ -236,7 +236,7 @@ def processes(line, parent, parent_line="", depth=0):
         inner = m.group(1).strip()
         inner = inner[1:-1] if len(inner) > 1 and inner[0] == inner[-1] == '"' else inner
     if inner:
-        for part in re.split(r"\s*(?:&&|\|\||&|\|)\s*", inner)[:20]:
+        for part in re.split(r"&&|\|\||&|\|", inner)[:20]:
             yield from processes(part, exe, line, depth + 1)
 
 
@@ -263,7 +263,7 @@ def events(part, name):
         elif k == "file":
             out.append(("file_event", "windows", {"TargetFilename": d, "Image": host}, True))
         elif k == "connect" and not web and "javascript" not in label:      # going online is what web pages and web scripts are for
-            m = re.search(r"([a-z]+)://\[?([^/:\]\s]+)\]?(?::(\d+))?", d, re.I)
+            m = re.search(r"(?<![a-z])([a-z]{1,20})://\[?([^/:\]\s]+)\]?(?::(\d+))?", d, re.I)
             if m and m.group(1).lower() == "dns":
                 out.append(("dns_query", "windows", {"QueryName": m.group(2), "Image": host}, True))
             elif m:
@@ -282,7 +282,7 @@ def events(part, name):
                 line = re.sub(r"(?i)^(?:call|start(?:\s+\"[^\"]*\")?(?:\s+/\w+)*)\s+", "", line.strip().lstrip("@").strip())
                 if "powershell" in label and split_command(line)[1] not in ORIGINAL:
                     continue                            # ordinary PowerShell words aren't programs
-                for bit in re.split(r"\s*(?:&&|\|\|)\s*", line)[:10]:
+                for bit in re.split(r"&&|\|\|", line)[:10]:
                     for p in processes(bit, parent):
                         if shell:
                             p = {**p, "Image": "/usr/bin/" + p["Image"].split("/")[-1].removesuffix(".exe").split("\\")[-1], "OriginalFileName": ""}

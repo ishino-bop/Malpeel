@@ -498,7 +498,7 @@ def tricks(data, name, kind):
     """Pictures made to attack the program that opens them, and drawings that run code."""
     out, head = [], data[:200_000]
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-    if b"push graphic-context" in head and re.search(rb"(?i)url\([^)]*[|`$]|(?:ephemeral|msl|label|text):[@/]", head) or re.search(rb"<image>\s*<read\s+filename=[^>]+>\s*<write\s+filename=", head):
+    if b"push graphic-context" in head and re.search(rb"(?i)url\([^()]{0,2000}[|`$]|(?:ephemeral|msl|label|text):[@/]", head) or re.search(rb"<image>\s{0,200}<read\s{1,200}filename=[^<>]{1,2000}>\s{0,200}<write\s{1,200}filename=", head):
         out.append((60, "Made to attack picture tools on web servers (ImageTragick)", "document"))
     if head[:4] in (b"\xd7\xcd\xc6\x9a", b"\1\0\x09\0", b"\2\0\x09\0"):
         at = 40 if head[:1] == b"\xd7" else 18

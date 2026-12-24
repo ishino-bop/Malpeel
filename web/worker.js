@@ -84,7 +84,7 @@ async function loadRules() {
       const c = fresh(), kept = [];
       for (let i = 0; i < good.length; i++) {
         try { c.newNamespace(good[i][0]); c.addSource(good[i][1]); kept.push(good[i]); } catch {}
-        if (i % 25 === 0) await pause();
+        if (i % 25 === 0) { postMessage({ alive: true }); await pause(); }
       }
       if (kept.length === good.length) { rules = c.build(); ruleCount = good.reduce((n, f) => n + count(f[1]), 0); }
       good = kept;
@@ -224,6 +224,7 @@ async function start() {
                              createPyodideModule: (await bring("vendor/pyodide/pyodide.asm.mjs")).default });
   } else py = await loadPyodide({ indexURL: base + "vendor/pyodide/" });
   const app = await (await load("vendor/app.zip")).arrayBuffer();
+  say("Loading the scanner, step 2 of 5");
   py.unpackArchive(app, "zip", { extractDir: "/app" });
   const cs = await bring("vendor/capstone/index.mjs");
   await cs.loadCapstone({ wasmBinary: await bytes("vendor/capstone/capstone.wasm") });
@@ -239,7 +240,10 @@ async function start() {
       finally { md.close?.(); }
     },
   });
-  await Promise.all([loadGhidra(), loadSeven(), loadVM()]);
+  // One after the other, each with its own message: if a browser ever freezes here, the message says where.
+  say("Loading the scanner, step 3 of 5"); await loadGhidra();
+  say("Loading the scanner, step 4 of 5"); await loadSeven(); await loadVM();
+  say("Loading the scanner, step 5 of 5");
   py.registerJsModule("_sevenjs", { run: unpack });
   py.registerJsModule("_vmjs", { run: runVM });
   py.registerJsModule("_tlshjs", { run: tlsh });

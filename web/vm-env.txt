@@ -1,7 +1,31 @@
 // Runs INSIDE the virtual machine. Everything here is pretend: a fake browser, fake Windows and fake Node.
 (() => {
-  const log = (t, d) => __log(String(t), String(d ?? "").slice(0, 60000));
-  const G = globalThis, page = JSON.parse(__page), queue = [];
+  const G = globalThis, raw = G.__log, page = G.JSON.parse(G.__page), queue = [];
+  let at = 0, again = null;
+  // The world's own copies. A script that swaps String or JSON for a liar only fools itself.
+  const String = G.String, Object = G.Object, Array = G.Array, RegExp = G.RegExp, Symbol = G.Symbol, Promise = G.Promise, Proxy = G.Proxy, Reflect = {}, JSON = { parse: G.JSON.parse, stringify: G.JSON.stringify }, Uint8Array = G.Uint8Array, Number = G.Number, Math = G.Math, Date = G.Date, Error = G.Error;
+  for (const k of ["apply", "defineProperty", "getOwnPropertyDescriptor", "ownKeys", "get", "set", "has", "getPrototypeOf", "construct", "deleteProperty"]) Reflect[k] = G.Reflect[k];
+  const kept = [];
+  for (const o of [String, String.prototype, Array, Array.prototype, RegExp.prototype, Object, Object.prototype, G.Function.prototype, Number.prototype, Reflect.getPrototypeOf([][Symbol.iterator]()), Reflect.getPrototypeOf("a".matchAll(/a/g)), Math]) for (const k of Reflect.ownKeys(o)) { const d = Reflect.getOwnPropertyDescriptor(o, k); if (d.configurable) kept[kept.length] = [o, k, d]; }
+  let inside = false, told = false;
+  // Runs a piece of the world with the original tools in place, then gives the script its own ones back.
+  const safely = (f) => (...a) => {
+    if (inside) return Reflect.apply(f, undefined, a);
+    const theirs = [];
+    let n = 0, stuck = false, extra;
+    for (let i = 0; i < kept.length; i++) {
+      const o = kept[i][0], k = kept[i][1], d = kept[i][2], now = Reflect.getOwnPropertyDescriptor(o, k);
+      if (now && now.value === d.value && now.get === d.get) continue;
+      Reflect.defineProperty(theirs, n++, { value: [o, k, now], configurable: true, writable: true });
+      if (!Reflect.defineProperty(o, k, d)) stuck = true;
+    }
+    if ((extra = Reflect.getOwnPropertyDescriptor(Object.prototype, "then"))) Reflect.deleteProperty(Object.prototype, "then");
+    if (stuck && !told) { told = true; raw("tampers", "It broke the tools that watch it, so parts of what it did can be missing"); }
+    inside = true;
+    try { return Reflect.apply(f, undefined, a); }
+    finally { inside = false; if (extra) Reflect.defineProperty(Object.prototype, "then", extra); for (let i = 0; i < n; i++) { const x = theirs[i]; if (x[2]) Reflect.defineProperty(x[0], x[1], x[2]); else Reflect.deleteProperty(x[0], x[1]); } }
+  };
+  const log = safely((t, d) => raw(String(t), String(d ?? "").slice(0, 60000)));
   const hide = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, configurable: true, enumerable: false });
   function fake(name, own = {}) {               // answers anything, does nothing
     return new Proxy(function () {}, {
@@ -19,8 +43,8 @@
       construct() { return fake(name); },
     });
   }
-  const later = (f, ...a) => { if (queue.length < 3000) queue.push(() => (typeof f === "function" ? f(...a) : (0, G.eval)(String(f)))); return queue.length; };
-  G.__drain = (n) => { let i = 0; while (queue.length && i++ < n) { try { queue.shift()(); } catch (e) { if (e instanceof ReferenceError) throw e; } } return queue.length; };
+  const later = (f, ...a) => { if (queue.length - at < 3000) queue[queue.length] = (() => (typeof f === "function" ? f(...a) : (0, G.eval)(String(f)))); return queue.length; };
+  G.__drain = (n) => { let i = 0; while (at < queue.length && i++ < n) { const f = queue[at]; try { f(); } catch (e) { if (e instanceof ReferenceError && f !== again) { again = f; throw e; } } at++; } return queue.length - at; };          // a job that needs something unknown is tried once more, after a stand-in was made
   G.__fake = (n) => hide(G, n, fake(n));
 
   // ----- code that builds code -----
@@ -34,12 +58,13 @@
   G.atob = (s) => { s = String(s).replace(/[\s=]/g, ""); let o = "", b = 0, n = 0; for (const c of s) { const v = B.indexOf(c); if (v < 0) throw new Error("InvalidCharacterError"); b = (b << 6) | v; n += 6; if (n >= 8) { n -= 8; o += String.fromCharCode((b >> n) & 255); b &= (1 << n) - 1; } } return o; };
   G.btoa = (s) => { let o = ""; s = String(s); for (let i = 0; i < s.length; i += 3) { const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2); o += B[a >> 2] + B[((a & 3) << 4) | (b >> 4)] + (i + 1 < s.length ? B[((b & 15) << 2) | (c >> 6)] : "=") + (i + 2 < s.length ? B[c & 63] : "="); } return o; };
   const utf = (b) => { try { return decodeURIComponent(Array.from(b, (c) => "%" + c.toString(16).padStart(2, "0")).join("")); } catch { return String.fromCharCode(...Array.from(b).slice(0, 50000)); } };
+  G.atob = safely(G.atob); G.btoa = safely(G.btoa);
   G.TextDecoder = class { constructor(e) { this.encoding = e || "utf-8"; } decode(b) { const u = new Uint8Array(b?.buffer ?? b ?? []); if (/16/.test(this.encoding)) { let s = ""; for (let i = 0; i + 1 < u.length; i += 2) s += String.fromCharCode(u[i] | (u[i + 1] << 8)); return s; } return utf(u); } };
   G.TextEncoder = class { encode(s) { return Uint8Array.from(unescape(encodeURIComponent(String(s ?? ""))), (c) => c.charCodeAt(0)); } };
 
   // ----- network -----
   const where = (u) => { u = String(u?.url ?? u?.href ?? u); return /^[a-z][\w+.-]*:/i.test(u) ? u : (page.url || "https://this-page.invalid").replace(/\/$/, "") + (u[0] === "/" ? "" : "/") + u; };
-  const sends = (m, u, b) => log("connect", `${String(m || "GET").toUpperCase()} ${where(u)}${b ? " sending: " + String(typeof b === "object" ? (() => { try { return JSON.stringify(b); } catch { return "data"; } })() : b).slice(0, 300) : ""}`);
+  const sends = safely((m, u, b) => log("connect", `${String(m || "GET").toUpperCase()} ${where(u)}${b ? " sending: " + String(typeof b === "object" ? (() => { try { return JSON.stringify(b); } catch { return "data"; } })() : b).slice(0, 300) : ""}`));
   const reply = () => ({ ok: true, status: 200, statusText: "OK", headers: fake("headers", { get: () => null }), text: async () => "", json: async () => fake("json"), arrayBuffer: async () => new ArrayBuffer(0), blob: async () => new G.Blob([]), clone() { return reply(); }, body: fake("body") });
   G.fetch = (u, o) => { sends(o?.method, u, o?.body); return Promise.resolve(reply()); };
   G.XMLHttpRequest = class { constructor() { this.readyState = 0; this.status = 0; this.responseText = this.response = ""; } open(m, u) { this.m = m; this.u = u; } setRequestHeader() {} getResponseHeader() { return ""; } overrideMimeType() {} abort() {} addEventListener(t, f) { this["on" + t] = f; }
@@ -50,7 +75,7 @@
   G.WebAssembly = fake("WebAssembly", { instantiate: async () => (log("uses", "WebAssembly (compiled code in the page)"), fake("wasm")), instantiateStreaming: async () => (log("uses", "WebAssembly (compiled code in the page)"), fake("wasm")) });
 
   // ----- the page -----
-  const go = (u) => log("goes", where(u));
+  const go = safely((u) => log("goes", where(u)));
   const loc = new Proxy({}, { get: (_, k) => { const m = /^(https?:)\/\/([^/?#:]+)(:\d+)?([^?#]*)(\?[^#]*)?(#.*)?/.exec(page.url || "https://this-page.invalid/") || []; return { href: m[0] || "", protocol: m[1], hostname: m[2], host: m[2], origin: m[1] + "//" + m[2], pathname: m[4] || "/", search: m[5] || "", hash: m[6] || "", port: "", assign: go, replace: go, reload() {}, toString: () => m[0] || "" }[k]; }, set: (_, k, v) => { if (k === "href") go(v); return true; } });
   for (const o of ["location"]) Object.defineProperty(G, o, { get: () => loc, set: go, configurable: true });
   let picked = "";
@@ -118,8 +143,8 @@
   const HOME = "C:\\Users\\user", TEMP = HOME + "\\AppData\\Local\\Temp";
   const env = (s) => String(s).replace(/%(\w+)%/g, (m, k) => ({ TEMP, TMP: TEMP, APPDATA: HOME + "\\AppData\\Roaming", LOCALAPPDATA: HOME + "\\AppData\\Local", USERPROFILE: HOME, PROGRAMDATA: "C:\\ProgramData", PUBLIC: "C:\\Users\\Public", WINDIR: "C:\\Windows", SYSTEMROOT: "C:\\Windows", COMSPEC: "C:\\Windows\\System32\\cmd.exe" }[k.toUpperCase()] ?? m));
   const ran = () => fake("process", { Status: 1, StdOut: { ReadAll: () => "", ReadLine: () => "", AtEndOfStream: true }, ProcessID: 1234 });
-  const any = (name, m) => { const low = Object.fromEntries(Object.entries(m).map(([k, v]) => [k.toLowerCase(), v])); return new Proxy(function () {}, { get: (_, k) => (typeof k === "symbol" ? (k === Symbol.toPrimitive ? () => name : undefined) : k.toLowerCase() in low ? low[k.toLowerCase()] : (low[k.toLowerCase()] = fake(name + "." + k))), set: (_, k, v) => { low[String(k).toLowerCase()] = v; return true; } }); };
-  function com(name) {
+  const any = (name, m) => { const low = Object.fromEntries(Object.entries(m).map(([k, v]) => [k.toLowerCase(), typeof v === "function" ? safely(v) : v])); return new Proxy(function () {}, { get: safely((_, k) => (typeof k === "symbol" ? (k === Symbol.toPrimitive ? () => name : undefined) : k.toLowerCase() in low ? low[k.toLowerCase()] : (low[k.toLowerCase()] = fake(name + "." + k)))), set: safely((_, k, v) => { low[String(k).toLowerCase()] = v; return true; }) }); };
+  const com = safely((name) => {
     const n = String(name).toLowerCase();
     if (/^wscript\.shell/.test(n)) return any(name, { Run: (c) => (log("command", env(c)), 0), Exec: (c) => (log("command", env(c)), ran()), RegWrite: (k, v) => log("registry", `${k} = ${v}`), RegRead: () => "", RegDelete: (k) => log("registry", "deletes " + k), ExpandEnvironmentStrings: env, SpecialFolders: (f) => HOME + "\\" + f, CreateShortcut: (p) => (log("file", p), any("shortcut", { Save() {} })), Popup: (m) => (log("popup", m), 1), Environment: () => (k) => env("%" + k + "%"), CurrentDirectory: HOME + "\\Downloads", SendKeys: (k) => log("uses", "types keys for you: " + k) });
     if (/xmlhttp|winhttprequest|serverxmlhttp/.test(n)) { let m, u; return any(name, { open: (a, b) => { m = a; u = b; }, send: (b) => sends(m, u, b), setRequestHeader() {}, setOption() {}, status: 200, readyState: 4, responseText: "", responseBody: "(downloaded data)", responseStream: "(downloaded data)", getResponseHeader: () => "" }); }
@@ -129,7 +154,7 @@
     if (/^schedule\.service/.test(n)) { log("startup", "Uses Windows Task Scheduler"); return fake(name); }
     if (/outlook\.application/.test(n)) log("reads", "your Outlook email and contacts");
     log("uses", name); return fake(name);
-  }
+  });
   G.ActiveXObject = function (n) { return com(n); };
   G.GetObject = (n) => { log("uses", n); return fake("wmi", { Create: (c) => (log("command", c), 0), Get: () => fake("wmi", { Create: (c) => (log("command", c), 0), SpawnInstance_: () => fake("x") }) }); };
   G.WScript = G.WSH = any("WScript", { CreateObject: com, GetObject: G.GetObject, Echo: (m) => log("popup", m), Sleep() {}, Quit() { throw new Error("__quit"); }, ScriptFullName: HOME + "\\Downloads\\" + (page.name || "file.js"), ScriptName: page.name || "file.js", Arguments: any("Arguments", { length: 0, Count: () => 0, Item: () => "" }), FullName: "C:\\Windows\\System32\\wscript.exe", Version: "5.812", Path: "C:\\Windows\\System32" });
@@ -137,12 +162,12 @@
 
   // ----- Node -----
   const cb = (a) => { const f = a[a.length - 1]; if (typeof f === "function") later(f, null, "", ""); };
-  const mods = { child_process: Object.fromEntries(["exec", "execSync", "spawn", "spawnSync", "execFile", "execFileSync", "fork"].map((k) => [k, (c, ...a) => { log("node-command", c + (Array.isArray(a[0]) ? " " + a[0].join(" ") : "")); cb(a); return fake(k); }])),
+  const mods = { child_process: Object.fromEntries(["exec", "execSync", "spawn", "spawnSync", "execFile", "execFileSync", "fork"].map((k) => [k, safely((c, ...a) => { log("node-command", c + (Array.isArray(a[0]) ? " " + a[0].join(" ") : "")); cb(a); return fake(k); })])),
     fs: fake("fs", { ...Object.fromEntries(["writeFile", "writeFileSync", "appendFile", "appendFileSync", "createWriteStream", "copyFile", "copyFileSync", "mkdirSync"].map((k) => [k, (p, ...a) => { log("file", p); cb(a); return fake(k); }])), ...Object.fromEntries(["readFile", "readFileSync", "createReadStream", "readdirSync", "readdir"].map((k) => [k, (p, ...a) => { log("reads", p); cb(a); return k.startsWith("readdir") ? [] : ""; }])), ...Object.fromEntries(["unlinkSync", "unlink", "rmSync", "rm", "rmdirSync"].map((k) => [k, (p, ...a) => { log("deletes", p); cb(a); }])), existsSync: () => true }),
     os: fake("os", { homedir: () => HOME, tmpdir: () => TEMP, platform: () => "win32", hostname: () => "DESKTOP-USER", userInfo: () => ({ username: "user" }), type: () => "Windows_NT", arch: () => "x64", cpus: () => [1, 2, 3, 4], totalmem: () => 1.6e10, networkInterfaces: () => ({}) }), path: fake("path", { join: (...a) => a.join("\\"), resolve: (...a) => a.join("\\"), basename: (p) => String(p).split(/[\\/]/).pop(), dirname: (p) => String(p).replace(/[\\/][^\\/]*$/, ""), extname: (p) => (/\.\w+$/.exec(p) || [""])[0], sep: "\\" }) };
-  const web = (s) => { const f = (o, ...a) => { sends(o?.method, typeof o === "string" || o instanceof G.URL ? o : `${s}://${o?.hostname || o?.host || "?"}${o?.path || ""}`); const c = a.find((x) => typeof x === "function"); if (c) later(c, fake("res", { statusCode: 200, on: (e, g) => e === "end" && later(g) })); return fake("req"); }; return fake(s, { get: f, request: f }); };
+  const web = (s) => { const f = safely((o, ...a) => { sends(o?.method, typeof o === "string" || o instanceof G.URL ? o : `${s}://${o?.hostname || o?.host || "?"}${o?.path || ""}`); const c = a.find((x) => typeof x === "function"); if (c) later(c, fake("res", { statusCode: 200, on: (e, g) => e === "end" && later(g) })); return fake("req"); }); return fake(s, { get: f, request: f }); };
   mods.http = web("http"); mods.https = web("https"); mods.net = fake("net", { connect: (p, h) => (sends("TCP", `tcp://${p?.host || h || "?"}:${p?.port || p}`), fake("socket")), createConnection: (p, h) => (sends("TCP", `tcp://${p?.host || h || "?"}:${p?.port || p}`), fake("socket")), Socket: class { connect(p, h) { sends("TCP", `tcp://${h || "?"}:${p}`); } on() {} write() {} } });
-  const axios = (o, b) => (sends(o?.method, o?.url ?? o, o?.data ?? b), Promise.resolve({ data: "", status: 200 }));
+  const axios = safely((o, b) => (sends(o?.method, o?.url ?? o, o?.data ?? b), Promise.resolve({ data: "", status: 200 })));
   mods.axios = Object.assign(axios, { get: (u) => axios(u), post: (u, b) => axios({ url: u, method: "POST", data: b }), put: (u, b) => axios({ url: u, method: "PUT", data: b }) }); mods["node-fetch"] = G.fetch;
   hide(G, "require", (m) => mods[String(m).replace(/^node:/, "")] ?? fake(m)); hide(G, "module", { exports: {} }); hide(G, "exports", G.module.exports); hide(G, "__dirname", HOME + "\\app"); hide(G, "__filename", HOME + "\\app\\index.js"); hide(G, "global", G);
   hide(G, "process", fake("process", { env: new Proxy({ USERPROFILE: HOME, APPDATA: HOME + "\\AppData\\Roaming", LOCALAPPDATA: HOME + "\\AppData\\Local", TEMP }, { get: (o, k) => { if (typeof k === "string" && /KEY|TOKEN|SECRET|PASS/i.test(k)) log("reads", "the secret setting " + k); return o[k]; } }), platform: "win32", argv: ["node", "index.js"], cwd: () => HOME, version: "v22.0.0", versions: { node: "22.0.0" }, exit() { throw new Error("__quit"); }, nextTick: (f, ...a) => later(f, ...a), on() {}, arch: "x64", pid: 100 }));

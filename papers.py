@@ -155,6 +155,17 @@ def words(b):
     return b[2:].decode("utf-16-be", "replace") if b[:2] == b"\xfe\xff" else b[2:].decode("utf-16-le", "replace") if b[:2] == b"\xff\xfe" else b.decode("latin-1")
 
 
+def without_streams(b):
+    """The file with its packed parts cut out. One pass, however the marks are arranged."""
+    out, at = [], 0
+    for m in re.finditer(rb"\bstream\r?\n", b):
+        if m.start() < at: continue
+        end = b.find(b"endstream", m.end())
+        if end < 0: break
+        out += [b[at:m.start()], b" "]; at = end + 9
+    return b"".join(out) + b[at:]
+
+
 class Pdf:
     def __init__(self, data):
         self.data, self.objs, self.key, self.how, self.locked = data, {}, None, "none", False
@@ -166,7 +177,7 @@ class Pdf:
             head = pdf_names(data[at:m.start() if m else min(stop, at + 3_000_000)])
             body = None
             if m:
-                size = re.search(rb"/Length\s+(\d+)(?!\s+\d+\s+R)", head)
+                size = re.search(rb"/Length\s+(\d{1,10})(?!\d|\s+\d+\s+R)", head)
                 end = m.end() + int(size[1]) if size else 0
                 if not size or not re.match(rb"\s*endstream", data[end:end + 20]):
                     end = data.find(b"endstream", m.end())
@@ -174,28 +185,28 @@ class Pdf:
                 body = (m.end(), end)
             else: head = head.split(b"endobj")[0]
             self.objs.setdefault(n, []).append((g, head, body))
-        self.rest = pdf_names(re.sub(rb"(?s)\bstream\r?\n.*?endstream", b" ", data) if len(data) < 30_000_000 else b"")
+        self.rest = pdf_names(without_streams(data) if len(data) < 30_000_000 else b"")
         self.unlock()
         for n in list(self.objs):                               # objects packed together in one stream
             for g, head, body in self.objs[n]:
                 if body and re.search(rb"/Type\s*/ObjStm\b", head):
-                    b, first = self.stream(n, g, head, body), re.search(rb"/First\s+(\d+)", head)
+                    b, first = self.stream(n, g, head, body), re.search(rb"/First\s+(\d{1,9})", head)
                     if not first: continue
                     f = int(first[1])
-                    nums = [int(x) for x in re.findall(rb"\d+", b[:f])][:40_000]
+                    nums = [int(x[:9]) for x in re.findall(rb"\d+", b[:f])][:40_000]
                     at = nums[1::2] + [len(b)]
                     for k, (num, a) in enumerate(zip(nums[::2], nums[1::2])): self.objs.setdefault(num, []).append((-1, pdf_names(b[f + a:f + (at[k + 1] if k + 2 < len(at) else len(b))]), None))
 
     def unlock(self):
         t = self.rest + b"".join(h for L in self.objs.values() for _, h, b in L if b and b"/XRef" in h)
-        m = re.search(rb"/Encrypt\s*(?:(\d+)\s+\d+\s+R|<<)", t)
+        m = re.search(rb"/Encrypt\s*(?:(\d{1,9})\s+\d+\s+R|<<)", t)
         if not m: return
         self.locked = True
         d = next((h for _, h, _ in self.objs.get(int(m[1]), [])), b"") if m[1] else t[m.end():m.end() + 3000]
-        num = lambda k, e: int(x[1]) if (x := re.search(rb"/" + k + rb"\s+(-?\d+)", d)) else e
+        num = lambda k, e: int(x[1]) if (x := re.search(rb"/" + k + rb"\s+(-?\d{1,10})", d)) else e
         raw = lambda k: pdf_text(d, x.end() - 1) if (x := re.search(rb"/" + k + rb"\s*[(<]", d)) else b""
         ids = re.search(rb"/ID\s*\[\s*([(<])", t)
-        V, L = num(b"V", 1), re.findall(rb"/Length\s+(\d+)", d)
+        V, L = num(b"V", 1), re.findall(rb"/Length\s+(\d{1,9})", d)
         E = {"R": num(b"R", 2), "P": num(b"P", 0), "O": raw(b"O"), "U": raw(b"U"), "UE": raw(b"UE"), "meta": b"/EncryptMetadata false" not in d,
              "Length": 128 if V == 4 else 40 if V == 1 else max([int(x) for x in L if int(x) >= 40] or [40])}
         try: self.key = codes.pdf_key(E, pdf_text(t, ids.start(1)) if ids else b"")
@@ -218,7 +229,7 @@ class Pdf:
 
     def value(self, n, g, head, at):
         """What stands at this place: a string, or a link to an object that holds a string or a stream."""
-        m = re.compile(rb"\s*(?:([(<])(?!<)|(\d+)\s+\d+\s+R)").match(head, at)
+        m = re.compile(rb"\s{0,200}(?:([(<])(?!<)|(\d{1,9})\s{1,20}\d{1,9}\s{1,20}R)").match(head, at)
         if not m: return b""
         if m[1]:
             if self.read > 30_000_000: self.short = True; return b""        # endless strings, made to stall a scanner
@@ -248,7 +259,7 @@ def look_pdf(data, name, out):
             v = p.value(n, g, h, m.end())
             if v and v not in js: js.append(v)
         for m in list(re.finditer(rb"/URI\s*(?=[(<])", h))[:2000]: links.add(words(p.value(n, g, h, m.end()))[:500])
-        if (m := re.search(rb"/EF\s*<<[^>]*?/U?F\s+(\d+)\s", h)) and (f := re.search(rb"/UF\s*(?=[(<])", h) or re.search(rb"/F\s*(?=[(<])", h)):
+        if (m := re.search(rb"/EF\s*<<[^<>]{0,500}?/U?F\s+(\d{1,9})\s", h)) and (f := re.search(rb"/UF\s*(?=[(<])", h) or re.search(rb"/F\s*(?=[(<])", h)):
             file_names[int(m[1])] = clean(words(p.value(n, g, h, f.end())))[-80:]
         for m in list(re.finditer(rb"/S\s*/(Launch|GoToR|GoToE|SubmitForm|ImportData)\b", h))[:50]:
             near = h[max(0, h.rfind(b"<<", 0, m.start())):m.end() + 3000]
@@ -262,7 +273,7 @@ def look_pdf(data, name, out):
             elif re.search(r"^\s*(?:\\\\|//|file:)", t): flag(out, 45, f"Connects to an outside computer, which can leak your Windows sign-in: {shown(t)}")
             elif m[1] in (b"SubmitForm", b"ImportData") and re.search(r"(?i)https?:", t):
                 flag(out, 45 if runs and re.search(rf"//{IP}", t) else 15, f"Sends what is filled in to {shown(t)}")
-    js += [m.group(1) for m in list(re.finditer(rb"<script[^>]*(?:javascript|JavaScript)[^>]*>(.{10,200000}?)</script", p.rest, re.S))[:10]]
+    js += [m.group(1) for m in list(re.finditer(rb"<script[^<>]{0,500}(?:javascript|JavaScript)[^<>]{0,500}>((?:(?!<script).){10,200000}?)</script", p.rest, re.S))[:10]]
     for n, g, h, b in every:
         if not b: continue
         s = p.stream(n, g, h, b)
@@ -493,12 +504,12 @@ def office_xml(out, low, t):
             if re.search(rf"(?i){TOOL}|^cmd|mshta", s + " " + a): flag(out, 60, f"Uses a data link to start a program: {clean(html.unescape(s + ' ' + a))[:100]}"); layer(out, "Command inside the data link.bat", html.unescape(s + " " + a).encode())
     if "macrosheets/" in low:
         flag(out, 25, "Has old-style Excel 4 macros, a common way to hide malware")
-        f = "\n".join(html.unescape(x) for x in re.findall(r"<f\b[^>]*>([^<]+)", t))
+        f = "\n".join(html.unescape(x) for x in re.findall(r"<f\b[^<>]*>([^<]+)", t))
         if re.search(r"(?i)\b(?:EXEC|CALL|REGISTER(?:\.ID)?|FORMULA(?:\.FILL)?|FOPEN)\s*\(", f):
             flag(out, 45, "Its Excel 4 macro can start programs or download files")
             layer(out, "Excel 4 macro.bat", f.encode("utf-8", "replace"))
     if low.endswith("workbook.xml"):
-        if re.search(r"(?i)definedName[^>]*name=\"(?:_xlnm\.)?Auto_?(?:Open|Close)", t): flag(out, 20, "The macro starts by itself")
+        if re.search(r"(?i)definedName[^<>]{0,500}name=\"(?:_xlnm\.)?Auto_?(?:Open|Close)", t): flag(out, 20, "The macro starts by itself")
         if re.search(r"state=\"veryHidden\"", t): flag(out, 5, "Has a sheet that Excel won't list")
     if (m := re.search(r"(?i)\bonLoad\s*=\s*\"((?:https?:|\\\\|file:)[^\"]+)", t)): outside(out, m[1], "toolbar")
     if re.search(r"[A-Za-z0-9+/]{400}|(?:[0-9a-fA-F]{2}){400}", t): written(out, t, "document")
@@ -524,8 +535,8 @@ def rtf_objects(data):
                 w = re.compile(rb"\\(?:'..|([a-zA-Z]{1,40})(-?\d{1,10})? ?|.)", re.S).match(data, i)
                 if not w: break
                 i = w.end()
-                if w[1] == b"bin" and w[2] and int(w[2]) > 0:
-                    n = min(int(w[2]), end - i)
+                if w[1] == b"bin" and w[2] and int(w[2][:9]) > 0:
+                    n = min(int(w[2][:9]), end - i)
                     if skip is None: out.append(half(h)); h = []; out.append(data[i:i + n])
                     i += n
             else:
@@ -603,22 +614,22 @@ def look_small(data, name, kind, out):
     import formats
     ext, t = name.rsplit(".", 1)[-1].lower() if "." in name else "", formats.text_of(data[:6_000_000])
     if ext in ("csv", "tsv", "tab", "slk", "iqy", "dif") or t.startswith("ID;P") or re.match(r"WEB\r?\n1\r?\n", t):
-        if (m := re.search(rf"(?im)(?:^|[,;\t\"])\s*[=+@-][^\r\n]{{0,300}}?\b(?:{TOOL}|msexcel|dde)\s*\|[^\r\n]{{0,300}}", t)): flag(out, 60, "A cell starts a program when the file is opened in Excel"); layer(out, "Command inside the cell.bat", m[0].encode("utf-8", "replace"))
-        elif re.search(rf"(?i)[=+@-]\s*(?:HYPERLINK|WEBSERVICE|IMPORT\w+)\s*\(\s*\"{{1,2}}https?://[^\r\n]{{0,200}}&", t): flag(out, 30, "A cell can send the sheet's contents to a website")
+        if (m := re.search(rf"(?im)(?:^|[,;\t\"])[ \t]{{0,50}}[=+@-][^\r\n]{{0,300}}?\b(?:{TOOL}|msexcel|dde)\s*\|[^\r\n]{{0,300}}", re.sub(r"[^\S\r\n]{20,}", " ", t))): flag(out, 60, "A cell starts a program when the file is opened in Excel"); layer(out, "Command inside the cell.bat", m[0].encode("utf-8", "replace"))
+        elif re.search(r"(?i)[=+@-]\s*(?:HYPERLINK|WEBSERVICE|IMPORT\w+)\s*\(\s*\"{1,2}https?://[^\r\n]{0,200}&", t): flag(out, 30, "A cell can send the sheet's contents to a website")
         if t.startswith("ID;P") and re.search(r"(?i);E(?:EXEC|CALL|REGISTER)\(", t):
             flag(out, 60, "Has an old Excel macro that starts programs"); layer(out, "Excel 4 macro.bat", "\n".join(re.findall(r";E([^\r\n]+)", t)).encode("utf-8", "replace"))
         if (m := re.match(r"\s*WEB\r?\n1\r?\n(\S+)", t)): flag(out, 45 if re.search(IP, m[1]) else 25, f"Makes Excel fetch and use data from {shown(m[1])}"); out["text"].append(m[1])
     if ext in ("url", "website") or "[InternetShortcut]" in t[:3000]:
-        if (m := re.search(r"(?im)^\s*URL\s*=\s*(.+)$", t)):
+        if (m := re.search(r"(?im)^[ \t]*URL[ \t]*=[ \t]*(.+)$", t)):
             out["text"].append(m[1].strip())
             if re.match(r"(?i)file:/*(?!/*[a-z]:)[\w\\/.]|\\\\|search-ms:|ms-", m[1]): flag(out, 60 if re.search(rf"(?i)@\d+|{IP}|davwww|\.(?:exe|cmd|bat|js|vbs|hta|lnk|cpl|msc|zip)\b", m[1]) else 45, f"This web shortcut runs a file from another computer: {shown(m[1].strip())}")
-        if (m := re.search(r"(?im)^\s*(?:IconFile|WorkingDirectory)\s*=\s*(\\\\\S+|file:/+[^/\sa-z][^\s]*)", t)): flag(out, 30, f"Loads its picture from another computer, which can leak your Windows sign-in: {shown(m[1])}")
+        if (m := re.search(r"(?im)^[ \t]*(?:IconFile|WorkingDirectory)\s*=\s*(\\\\\S+|file:/+[^/\sa-z][^\s]*)", t)): flag(out, 30, f"Loads its picture from another computer, which can leak your Windows sign-in: {shown(m[1])}")
     if ext in ("library-ms", "searchconnector-ms") or re.search(r"<(?:libraryDescription|searchConnectorDescription)\b", t[:3000]):
         if (m := re.search(r"(?i)<url>\s*((?:\\\\|https?:|file:)[^<]+)", t)): flag(out, 60 if re.search(rf"(?i){IP}|davwww|@\d", m[1]) else 45, f"Makes a stranger's folder look like one of your own: {shown(m[1])}")
     if ext == "desktop" or t.lstrip().startswith("[Desktop Entry]"):
-        for m in re.finditer(r"(?im)^\s*Exec\s*=\s*(.+)$", t):
+        for m in re.finditer(r"(?im)^[ \t]*Exec[ \t]*=[ \t]*(.+)$", t):
             if re.search(r"(?i)\b(?:ba|z|da)?sh\s+-c|\bcurl\b|\bwget\b|base64|python[\d.]*\s+-c|/tmp/|/dev/shm", m[1]): flag(out, 45, "This Linux shortcut runs a hidden command"); layer(out, "Command inside the shortcut.sh", m[1].encode("utf-8", "replace"))
-            if re.search(r"(?im)^\s*Name\s*=.*\.(?:pdf|docx?|xlsx?|jpe?g|png|txt|mp4)\s*$", t): flag(out, 40, "This Linux shortcut pretends to be a document", "disguise")
+            if re.search(r"(?im)^[ \t]*Name[ \t]*=.{0,500}\.(?:pdf|docx?|xlsx?|jpe?g|png|txt|mp4)[ \t]{0,50}\r?$", t): flag(out, 40, "This Linux shortcut pretends to be a document", "disguise")
     if ext == "jnlp" or "<jnlp" in t[:3000]:
         if "<all-permissions" in t and (m := re.search(r"codebase\s*=\s*[\"'](https?://[^\"']+)", t)): flag(out, 45 if re.search(IP, m[1]) else 25, f"Downloads and runs a Java program with full access from {shown(m[1])}")
     if t.lstrip("\ufeff \r\n\t")[:1] == "<" and kind != "html":
@@ -661,7 +672,7 @@ def look_open(data, out):
     import formats
     code = ""
     for n in zipfile.ZipFile(io.BytesIO(data)).namelist()[:2000]:
-        if re.search(r"(?i)^(?:Basic|Scripts)/.*\.(?:xml|py|js|bsh)$", n) and not re.search(r"script-l[bc]\.xml$", n): code += html.unescape(re.sub(r"<[^>]+>", "", formats.read_zip(data, n).decode("utf-8", "replace"))) + "\n"
+        if re.search(r"(?i)^(?:Basic|Scripts)/.*\.(?:xml|py|js|bsh)$", n) and not re.search(r"script-l[bc]\.xml$", n): code += html.unescape(re.sub(r"<[^<>]+>", "", formats.read_zip(data, n).decode("utf-8", "replace"))) + "\n"
     if not code.strip(): return
     t = formats.read_zip(data, "content.xml").decode("utf-8", "replace") + formats.read_zip(data, "settings.xml").decode("utf-8", "replace")
     auto = re.search(r"event-name=\"(?:dom:load|office:start-app|office:document-loaded|dom:mouseover)|OnLoad|OnStartApp", t)

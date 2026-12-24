@@ -232,7 +232,7 @@ def instructions(prog, f):
         return arm_instructions(prog, f, capstone)
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64 if prog.x64 else capstone.CS_MODE_32)
     lines, refs, calls = [], set(), set()
-    f["tails"] = []                       # jumps that leave the function for good: (where, size, first byte kind, target)
+    tails = []                            # jumps that leave the function for good: (where, size, first byte kind, target)
     for addr, size, mn, ops in md.disasm_lite(prog.read(f["start"], f["end"] - f["start"]), f["start"]):
         note = ""
         for sign, num in re.findall(r"(?:rip ([+-]) )?\b(0x[0-9a-f]+)\b", ops):
@@ -241,7 +241,7 @@ def instructions(prog, f):
             if t in prog.iat:
                 note = f"   ; {clean(prog.iat[t])}"
                 if mn == "jmp":
-                    f["tails"].append((addr, size, "slot", t))
+                    tails.append((addr, size, "slot", t))
             elif not (f["start"] <= t < f["end"]):
                 s = prog.text_at(t) if mn not in ("call", "jmp") else None
                 if s:
@@ -252,8 +252,9 @@ def instructions(prog, f):
             if (mn == "call" or mn[0] == "j" and not f["start"] <= t < f["end"]) and re.fullmatch(r"0x[0-9a-f]+", ops):
                 calls.add(t)              # a jump out of the function is a call in disguise
                 if mn[0] == "j" and size >= 5:
-                    f["tails"].append((addr, size, "near", t))
+                    tails.append((addr, size, "near", t))
         lines.append(f"{addr:#014x}  {mn:<8} {ops}{note}")
+    f["tails"] = tails                    # set in one step: another thread may be reading the same function
     return lines, refs, calls
 
 
@@ -262,7 +263,7 @@ def arm_instructions(prog, f, capstone):
     hits = {pc: (kind, t) for pc, kind, t in prog._scan_arm(f["start"], body)}
     md = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_LITTLE_ENDIAN)
     lines, refs, calls = [], set(), set()
-    f["tails"] = []
+    tails = []
     for addr, size, mn, ops in md.disasm_lite(body, f["start"]):
         note = ""
         if addr in hits:
@@ -275,9 +276,10 @@ def arm_instructions(prog, f, capstone):
             if kind == "call" and not f["start"] <= t < f["end"]:
                 calls.add(t)
                 if mn == "b":
-                    f["tails"].append((addr, 4, "near", t))
+                    tails.append((addr, 4, "near", t))
             refs.add(t)
         lines.append(f"{addr:#014x}  {mn:<8} {ops}{note}")
+    f["tails"] = tails
     return lines, refs, calls
 
 

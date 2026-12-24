@@ -1,5 +1,5 @@
 """Captured network traffic (pcap and pcapng): who was contacted, what was sent, and the files that came down."""
-import gzip, re, struct, zlib
+import re, struct, zlib
 from papers import clean, flag, layer
 
 MAGIC = {b"\xd4\xc3\xb2\xa1": "<", b"\xa1\xb2\xc3\xd4": ">", b"\x4d\x3c\xb2\xa1": "<", b"\xa1\xb2\x3c\x4d": ">"}
@@ -78,13 +78,13 @@ def sni(b):
     return ""
 
 
-WEB = re.compile(rb"(GET|POST|PUT|HEAD|DELETE|OPTIONS|CONNECT|PATCH) (\S{1,8000}) HTTP/1\.[01]\r\n([\s\S]{0,20000}?)\r\n\r\n")
+WEB = re.compile(rb"(GET|POST|PUT|HEAD|DELETE|OPTIONS|CONNECT|PATCH) (\S{1,8000}) HTTP/1\.[01]\r\n((?:[^\r\n]{1,8000}\r\n){0,200}?)\r\n")
 
 
 def answers(b):
     """The files in one side of a web conversation."""
     at, n = 0, 0
-    while n < 60 and (m := re.compile(rb"HTTP/1\.[01] (\d{3})[^\r\n]*\r\n([\s\S]{0,20000}?)\r\n\r\n").search(b, at)):
+    while n < 60 and (m := re.compile(rb"HTTP/1\.[01] (\d{3})[^\r\n]*\r\n((?:[^\r\n]{1,8000}\r\n){0,200}?)\r\n").search(b, at)):
         n += 1
         H = {k.strip().lower(): v.strip() for k, _, v in (l.partition(b":") for l in m[2].split(b"\r\n"))}
         at = m.end()

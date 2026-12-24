@@ -65,14 +65,14 @@ function boot() {
     if (m.failed) { busy = false; job = null; status("Could not scan this file: " + m.failed); }
     if (m.done || m.failed) refresh();
     if (m.done) { busy = false; job = null; status(T("done")); }
-    if (!started && (m.rules != null || m.ready || m.step)) watch();
+    if (!started && (m.rules != null || m.ready || m.step || m.alive)) watch();
     if (m.rules != null && !busy || m.done || m.failed || m.fatal) clearTimeout(stall);
   };
   worker.onerror = (e) => { busy = false; status("The scanner stopped. Refresh the page and try again. " + (e.message || "")); };
 }
 
 // ---------- a scanner that goes silent before it even starts on the file is replaced ----------
-const SILENT = globalThis.MALPEEL_TEST_SILENT || 240000;
+const SILENT = globalThis.MALPEEL_TEST_SILENT || 120000;
 let stall = 0, again = 0, started = false;
 function watch() { started = false; clearTimeout(stall); stall = setTimeout(stuck, SILENT); }
 function stuck() {
