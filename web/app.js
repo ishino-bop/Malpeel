@@ -43,9 +43,14 @@ function boot() {
       if (waiting) { const f = waiting; waiting = null; scan(f, !!f.deep); }
     }
     if (m.fatal) status("The scanner could not load. Refresh the page. If that fails, try another browser. (" + m.fatal + ")");
-    if (m.db) $("db").textContent = m.db[1]
-      ? `Files are checked against ${m.db[1].toLocaleString()} known malware fingerprints and ${m.db[2].toLocaleString()} attack servers from public research labs. List refreshed ${new Date(m.db[0]).toLocaleString()}. `
-      : "This copy has no online threat list yet, so it only knows the malware built into it.";
+    if (m.db) {
+      const made = new Date(m.db[0]), age = Math.floor((Date.now() - made) / 864e5), old = !(age <= (own ? 30 : 3)), broken = m.db[3] || [];
+      $("db").textContent = m.db[1]
+        ? `Files are checked against ${m.db[1].toLocaleString()} known malware fingerprints and ${m.db[2].toLocaleString()} attack servers from public research labs. List refreshed ${isNaN(made) ? "at an unknown time" : made.toLocaleString()}. `
+        : "This copy has no online threat list yet, so it only knows the malware built into it. ";
+      const warn = (m.db[1] && old ? `This list is ${isNaN(made) ? "of unknown age" : age + " days old"}, so newer malware can be missed. ${own ? "Download a new copy." : "Refresh the page, and check the address is ishino-bop.github.io/Malpeel."} ` : "") + (broken.length ? `Part of the threat list could not be read (${broken.join(", ")}), so scans are weaker than normal. ` : "");
+      if (warn) $("db").append(el("strong", warn));
+    }
     if (m.db?.[1]) { const a = el("a", "Sources and research labs"); a.href = "licenses/THIRD-PARTY.txt"; if (own) a.href = URL.createObjectURL(new Blob([own["licenses/THIRD-PARTY.txt"]], { type: "text/plain" })); a.rel = "noopener noreferrer"; a.target = "_blank"; $("db").append(a); }
     if (m.rules != null) $("rules").textContent = m.rules ? `${m.rules.toLocaleString()} expert detection rules are loaded.` : "The expert detection rules could not be loaded, so scans are weaker than normal. Refresh the page to try again.";
     if (m.link) return showLink(m.link);

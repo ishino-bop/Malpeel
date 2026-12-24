@@ -13,10 +13,11 @@ KNOWN = {"api", "string", "substring", "import", "section", "os", "arch", "forma
 
 def load(path):
     global RULES
-    RULES = json.loads(Path(path).read_text())["rules"]
-    for r in RULES:
+    L = json.loads(Path(path).read_text())["rules"]
+    for r in L:
         r["apis"], r["text"] = set(), False
         scan(r["f"], r)
+    RULES = L
     return RULES
 
 

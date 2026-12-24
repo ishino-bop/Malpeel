@@ -200,6 +200,7 @@ def pack(text):
 def load(path):
     global RULES
     d = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not all(isinstance(r["m"][0][0], str) and isinstance(r["t"], str) for r in d["rules"]) or not isinstance(d["hosts"], dict): raise ValueError("network list")
     RULES = {"rules": d["rules"], "hosts": d["hosts"]}
     return len(d["rules"]) + len(d["hosts"])
 

@@ -20,7 +20,7 @@ jobs:
   browsers:
     name: page in ${{ matrix.engine }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix: {engine: [chromium, firefox, webkit]}      # webkit is the engine Safari and every iPhone browser use
@@ -35,3 +35,5 @@ jobs:
       - run: pip install -q -r requirements.txt pytest pyyaml playwright==1.63.0 && python -m playwright install --with-deps ${{ matrix.engine }}
       - run: mkdir -p site && python tools/update_db.py site/db.json && tools/build_site.sh
       - run: python tests/browser_check.py ${{ matrix.engine }}
+      - name: Files that attack the scanner
+        run: python tests/attack_check.py ${{ matrix.engine }} web

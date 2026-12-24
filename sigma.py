@@ -18,9 +18,11 @@ ORIGINAL = {"cmd": "Cmd.Exe", "powershell": "PowerShell.EXE", "pwsh": "pwsh.dll"
 
 def load(path):
     global RULES
-    RULES = json.loads(Path(path).read_text(encoding="utf-8"))["rules"]
-    for r in RULES:
+    L = json.loads(Path(path).read_text(encoding="utf-8"))["rules"]
+    if not all({"a", "c", "d", "i", "l", "p", "t"} <= set(r) for r in L): raise ValueError("behavior list")
+    for r in L:
         r["_"] = None
+    RULES = L                                         # only once all of it was read, so a broken list changes nothing
     return len(RULES)
 
 

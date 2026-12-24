@@ -100,6 +100,22 @@ function runRules(data, name) {
   } catch (e) { try { ruleRunner?.free(); } catch {} ruleRunner = null; throw e; }
 }
 
+// The same work as hide.unfilter, about 50 times faster: turns a PNG's stored differences back into colors.
+function unfilter(raw, row, ch) {
+  raw = raw.toJs ? raw.toJs() : raw;
+  const n = Math.floor(raw.length / (row + 1)), out = new Uint8Array(n * row);
+  for (let y = 0; y < n; y++) {
+    const s = y * (row + 1) + 1, o = y * row, f = raw[s - 1];
+    for (let x = 0; x < row; x++) {
+      const a = x >= ch ? out[o + x - ch] : 0, b = y ? out[o + x - row] : 0;
+      let p = 0;
+      if (f === 1) p = a; else if (f === 2) p = b; else if (f === 3) p = (a + b) >> 1;
+      else if (f === 4) { const c = x >= ch && y ? out[o + x - row - ch] : 0, pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c); p = pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      out[o + x] = raw[s + x] + p;
+    }
+  }
+  return out;
+}
 // A sealed virtual machine for scripts and web pages. See vm.js.
 let vm;
 async function loadVM() {
@@ -227,6 +243,7 @@ async function start() {
   py.registerJsModule("_sevenjs", { run: unpack });
   py.registerJsModule("_vmjs", { run: runVM });
   py.registerJsModule("_tlshjs", { run: tlsh });
+  py.registerJsModule("_pixjs", { run: unfilter });
   py.registerJsModule("_ssdeepjs", { run: ssdeep });
   py.registerJsModule("_yarajs", { run: runRules });
   py.registerJsModule("_chipjs", { run: chipRun, on: chipOn });
@@ -234,12 +251,10 @@ async function start() {
   try {        // refreshed on a schedule by the website workflow
     const db = own ? await load("db.json") : await get(base + "db.json", { cache: "no-cache" });
     if (db.ok) py.FS.writeFile("/db.json", await db.text());
-    const ab = await load("abilities.json");
-    if (ab.ok) py.FS.writeFile("/abilities.json", await ab.text());
-    const sg = await load("sigma.json");
-    if (sg.ok) py.FS.writeFile("/sigma.json", await sg.text());
-    const nw = await load("network.json");
-    if (nw.ok) py.FS.writeFile("/network.json", await nw.text());
+  } catch {}
+  for (const f of ["abilities.json", "sigma.json", "network.json"]) try {
+    const r = await load(f);
+    if (r.ok) py.FS.writeFile("/" + f, await r.text());
   } catch {}
   await py.runPythonAsync(`
 import sys, types, json
@@ -254,7 +269,7 @@ class Cs:
         return json.loads(_capjs.run(to_js(data), self.cpu, addr)) if data else []
 c.Cs = Cs
 sys.modules["capstone"] = c
-import malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, _ghidrajs, _sevenjs, _yarajs, _vmjs, _chipjs, _tlshjs, _ssdeepjs, virtual, unlock, sigma, network, similar, lab, details, hide, hashlib, os
+import malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, _ghidrajs, _sevenjs, _yarajs, _vmjs, _chipjs, _tlshjs, _ssdeepjs, _pixjs, virtual, unlock, sigma, network, similar, lab, details, hide, hashlib, os
 def seven(data, extra=()):
     r = _sevenjs.run(to_js(data), to_js(list(extra)))
     return [] if isinstance(r, str) else [(x[0], x[1], x[2]) if len(x) == 3 else (x[0], x[1].to_bytes()) for x in r]
@@ -263,18 +278,10 @@ def pick_first(names, room):
     return json.dumps(formats.first([n for n, _ in L], room, lambda i: bytes(L[i][1])))
 formats.SEVEN = seven
 virtual.RUN = lambda scripts, page: json.loads(_vmjs.run(json.dumps(scripts), json.dumps(page)))
-if os.path.exists("/db.json"):
-    try: malpeel.load_db("/db.json")
-    except ValueError: pass
-if os.path.exists("/abilities.json"):
-    try: abilities.load("/abilities.json")
-    except (ValueError, KeyError): pass
-if os.path.exists("/sigma.json"):
-    try: sigma.load("/sigma.json")
-    except (ValueError, KeyError): pass
-if os.path.exists("/network.json"):
-    try: network.load("/network.json")
-    except (ValueError, KeyError): pass
+_broken = []
+for _file, _name, _load in (("/db.json", "fingerprints", malpeel.load_db), ("/abilities.json", "ability rules", abilities.load), ("/sigma.json", "behavior rules", sigma.load), ("/network.json", "network rules", network.load)):
+    try: _load(_file)
+    except Exception: _broken.append(_name)       # one bad list must never stop the scanner for everyone
 similar.RUN = lambda data: _tlshjs.run(to_js(data))
 details.RUN = lambda data: _ssdeepjs.run(to_js(data))
 _machine = unlock.in_page(_chipjs.run, to_js)
@@ -283,6 +290,7 @@ def _unlock(data, name, seconds):
     try: return _machine(data, name, seconds)
     finally: _chipjs.on(False)
 unlock.RUN = _unlock
+hide.FAST = lambda raw, row, ch: _pixjs.run(raw, row, ch).to_py().tobytes()
 _MODS = (malpeel, links, readcode, insight, formats, checkup, engines, abilities, deep, virtual, unlock, sigma, network, similar, lab, details, hide)
 def self_check():          # the code in memory and on the virtual disk, boiled down to one number
     h = hashlib.sha256()
@@ -327,7 +335,7 @@ def deep_end():
         r["texts"] = [[deep.defang(t), w] for t, w in r["texts"]]
     return json.dumps({"programs": R, "skipped": SKIPPED, "sections": deep.SECTIONS, "report": deep.report([{**d.result(), "unlocked": r["unlocked"]} for d, r in zip(DEEP, R)])})
 readcode.WEB = lambda xml, me, cpu: _ghidrajs.run(xml, me, cpu) or None
-def db_info(): return json.dumps([malpeel.DB.get("updated"), len(malpeel.DB["hashes"]), len(malpeel.DB["addresses"])])
+def db_info(): return json.dumps([malpeel.DB.get("updated"), len(malpeel.DB["hashes"]), len(malpeel.DB["addresses"]), _broken])
 
 def after_kill(r, novm):          # the VM was killed from outside. This is the rest of that scan, done by a fresh scanner without a VM
     if not novm: return r
