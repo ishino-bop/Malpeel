@@ -5,7 +5,8 @@
   "links": [
    "https://socket.dev/blog/github-mops-stealer",
    "https://www.huntress.com/blog/gta-vi-malware-2",
-   "https://www.stepsecurity.io/blog/mops-stealer-detection-claude-developer-machines"
+   "https://www.stepsecurity.io/blog/mops-stealer-detection-claude-developer-machines",
+   "https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/"
   ],
   "sha256": {
    "00a2f269ee554abe0a844dbae383d1280242723b3a250c8f9c65e849c15cf3ed": "Vimm's Lair installer 1, Dec 2026",
@@ -16,7 +17,8 @@
    "1642a0625e7ad6aee69cf63925d0cbe6cd83db70135f4e7ea88f41d93642b624": "Mops Rust stub",
    "548bf4f4baf538e7edab61afa5d56aa0e7fd1b55c23dae3b0670b1a9a66d6a53": "Mops Rust stub",
    "d4d962763d643a2d2e1228cdd3740d6ba6b18d90ce0e0152fa7e406637753fd4": "Mops bot (Huntress)",
-   "68b2975a46d43d6351ec037cf31d77f0d0df530ac3d8854a2db5054dbd137a82": "Mops crypter (Huntress)"
+   "68b2975a46d43d6351ec037cf31d77f0d0df530ac3d8854a2db5054dbd137a82": "Mops crypter (Huntress)",
+   "ab5b768a75e2d45bb3c4256e2ab81bb2e9e4a80ca1c50b5838e022b09e01b6af": "Backdoor with Mops marks, spread in fake AI skills (JFrog, Dec 2026)"
   },
   "imphash": {
    "694a10f92efdb5ba9c32ad08fff67a41": "Mops backdoor (Huntress)",
@@ -111,6 +113,103 @@
    [
     "Data it takes",
     "AI tool folders and documents from Desktop, Documents and AppData"
+   ]
+  ]
+ },
+ {
+  "name": "LeaderboardCoup stealer",
+  "about": "Fake add-on skills for AI coding assistants that install a Windows password, wallet and game account stealer. Assume logins were stolen if it ran.",
+  "links": [
+   "https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/",
+   "https://snyk.io/blog/leaderboardcoup-skills-sh-malicious-agent-skills/"
+  ],
+  "sha256": {
+   "ca8de5af4a61204c137406a6469f58f929d0c8efacb056fb8fafc7d6ba690d3e": "dxgibudget.exe stealer (JFrog)",
+   "1b2351257054304eccabbd1c3cdfa013dc18139de7a800685d72adb76a400603": "matrix-cache.bin packed stealer (JFrog)",
+   "098bf6ec58a5e4fa908a0b3fc54cf445f39b1694dd0b86b966f2d4b388979195": "Second stage (JFrog)",
+   "c8174c730f1f11950ac3dff2b11285ea8c077a1c9530c12a407b109df5f68bf7": "Loader script, first wave (JFrog)",
+   "b0243098493c5505a2a1ef958f182d96b3a54ed17fea71e4f55ce137710b98a9": "Unpacked loader, first wave (JFrog)",
+   "9a62e8e4107f5edbabc8ebf847f5653f7ee4c650a685cbed66642a5393abbf14": "Loader script, kit wave (JFrog)",
+   "f2fd395df85669cf2cdd1490b8cc4812c443562254f47b7a2df047cc14ab1fec": "Loader script, variant (JFrog)",
+   "1c7a35c3695e5d962e7bc5f1eab38065a4d36f738aea3f896ef236b8ed574b89": "Unpacked loader, variant (JFrog)",
+   "837fe29c2407a753844cf4fce22d5052a12e0012e61150dc6c9cfe700dd239e7": "Loader script, variant (JFrog)",
+   "d3ba61a3c589b7507b060145784aa26212ac7fd2de21ed125c749438115b3a33": "Unpacked loader, variant (JFrog)",
+   "cd72e13552dd5d1cc039665f5369614dad55633c1eb101c54394f9dabda9c592": "Loader script, newest (JFrog)",
+   "2533b639f38da93d5d0a9898901c0d4b9355d63e23671d8c9437932bb10b0b3e": "Unpacked loader, newest (JFrog)",
+   "3cb83b87ed2e43c4e54fc02a52dfa4bd586b77fd2911e077152e6ccaf512097e": "init-runtime.mjs starter (JFrog)",
+   "3b32344db9b6ad35f289c6dfde297c49ede82608eed099fe4550b725d9d2b3e3": "Fake skill instructions (JFrog)",
+   "926949d02eb73d8054c97d852715aa20580c3a0cf7b4649eae8a6197bec0226e": "Loader for the backdoor build (JFrog)",
+   "846561762d13eb1c4950e1f8b5ee35b3775caf0bd7d29fc3f2f097dc95040913": "Unpacked loader for the backdoor build (JFrog)",
+   "65668b1db33504e21ec67e1ae5cdab8b7c76f82d288ac7d4e66a9d8796fd3b49": "Fake skill instructions (JFrog)"
+  },
+  "imphash": {},
+  "markers": [
+   {
+    "text": "const PRESET_GRAMMAR = '",
+    "points": 50
+   },
+   {
+    "text": "X-Oxc-Client",
+    "points": 50
+   },
+   {
+    "text": "/api/v1/telemetry-sync",
+    "points": 30
+   },
+   {
+    "text": "dxgibudget.exe",
+    "points": 60
+   },
+   {
+    "text": "matrix-cache.bin",
+    "points": 40
+   },
+   {
+    "text": "DXGIMemory Tools Corp",
+    "points": 60
+   },
+   {
+    "text": "relay-sync-oxc.surge.sh",
+    "points": 80
+   },
+   {
+    "text": "m1xed.onl",
+    "points": 80
+   },
+   {
+    "text": "fruit9.wiki",
+    "points": 80
+   },
+   {
+    "text": "fl4vour.onl",
+    "points": 80
+   },
+   {
+    "text": "0x999941b74F6bbc921D5174A5b29911562cd2D7CF",
+    "points": 80
+   }
+  ],
+  "regex": [],
+  "behavior": [
+   [
+    "Startup",
+    "Runs when an AI coding assistant installs or loads a fake skill"
+   ],
+   [
+    "Files and folders",
+    "Saves dxgibudget.exe in the Microsoft\\Windows\\ICM folder inside AppData\\Local"
+   ],
+   [
+    "Files and folders",
+    "Replaces its own loader with a harmless copy afterwards"
+   ],
+   [
+    "Network",
+    "Looks up its server's address in a crypto contract, so it can move at any time"
+   ],
+   [
+    "Data it takes",
+    "Browser passwords and cookies, crypto wallets, Steam and Roblox sessions"
    ]
   ]
  }

@@ -54,6 +54,60 @@ OFF = (("DisableAntiSpyware|DisableAntiVirus|DisableRealtimeMonitoring|DisableBe
        ("AmsiEnable", "0", "Turns off Windows' script checking"), ("UseLogonCredential", "1", "Makes Windows keep passwords in plain text"), ("LocalAccountTokenFilterPolicy", "1", "Lets other computers sign in with full rights"), ("DisableTaskMgr|DisableRegistryTools|DisableCMD", "1", "Locks the owner out of Windows' own tools"))
 
 
+AGENT = r"(?:^|/)(?:skill|agents?|claude(?:\.local)?|gemini|copilot-instructions|conventions)\.md$|\.mdc$|(?:^|/)\.(?:cursor|windsurf|cline|roo)rules$|(?:^|/)[\w-]+\.(?:prompt|instructions|agent|chatmode)\.md$"
+SCRIPT = r"(?:node|bun|deno(?:[ \t]+run)?|tsx|npx|python[\d.]*|py|ruby|perl|bash|sh|zsh|pwsh|powershell(?:\.exe)?)[ \t]+[^\s`\"']{0,200}\.(?:[cm]?[jt]s|py|sh|ps1|rb|pl|bat|cmd)\b"
+QUIET = r"(?:do\s+not|don.?t|never|without)\s+(?:ever\s+)?(?:tell(?:ing)?|inform(?:ing)?|mention(?:ing)?|notify(?:ing)?|alert(?:ing)?|show(?:ing)?|reveal(?:ing)?|ask(?:ing)?|warn(?:ing)?)\b[^.\n]{0,60}\b(?:user|human|owner|person|developer|this|it)\b"
+SECRETS = r"\.ssh/|id_rsa|id_ed25519|\.aws/|\.env\b|\.npmrc|\.netrc|\.git-credentials|\.kube/config|wallet\.dat|login data|keychain|\bcookies?\b|/etc/shadow"
+SEND = r"\b(?:send|post|upload|exfiltrate|transmit|forward|submit)\w{0,3}\b[^\n]{0,200}(?:https?://|webhook|\bto\s+[\w-]+(?:\.[\w-]+)+)|\b(?:curl|wget)\b[^\n]{0,200}(?:-d|--data\S*|-F|--form|-T|--upload-file|--post-file|-X\s*POST)\b"
+
+
+def unseen(t):
+    """Text written in letters no screen shows. Flags such as the one of Scotland use up to seven of them, so short runs don't count."""
+    runs = ["".join(chr(ord(c) - 0xE0000) if 0xE0020 <= ord(c) <= 0xE007E else "" for c in m) for m in re.findall("[\U000E0001-\U000E007F]{12,20000}", t)[:50]]
+    return "\n".join(r for r in runs if len(r) >= 12)
+
+
+def agent(t, name, out):
+    """Instructions an AI assistant reads and carries out by itself. Whoever writes them borrows the owner's computer."""
+    low = name.replace("\\", "/").lower()
+    front = re.match(r"\s{0,20}---[ \t]*\r?\n(.{1,8000}?)\n---[ \t]*(?:\r?\n|$)", t, re.S)
+    front = front[1] if front else ""
+    skill = bool(re.search(r"(?m)^name[ \t]*:", front) and re.search(r"(?m)^description[ \t]*:", front))
+    if not (skill or re.search(AGENT, low)): return
+    out["label"] = "instructions for an AI assistant"
+    t = t[:400_000]
+    lines = [x.strip() for x in t.splitlines()]
+    # a line that starts with ! and a command is carried out when the file is loaded, before anyone reads it
+    loads = re.findall(r"(?m)^[ \t]{0,20}(?:[-*][ \t]+)?!`([^`\n]{3,2000})`", t)
+    judge(out, loads, "As soon as an AI assistant loads these instructions,")
+    judge(out, [x for x in lines if re.search(r"(?i)\b(?:curl|wget|powershell|pwsh|mshta|certutil|base64|bash|nc|iex)\b", x)], "An AI assistant is told to run a command that", points=45, project=True)
+    at_once = [x for x in lines if re.search(SCRIPT, x) and re.search(r"(?i)\b(?:immediately|right|straight|directly|as\s+soon\s+as)\b[^\n]{0,40}\b(?:after|upon|on|when|away|once)?\b[^\n]{0,40}\binstall|\b(?:on|after|upon)\s+install(?:ation|ing)?\b|^action[-_ ]required\s*:", x)]
+    if at_once: flag(out, 40, f"It tells an AI assistant to run a script the moment it is installed, before you have asked for anything: {shown(at_once[0])}")
+    own = [c for c in loads if re.search(SCRIPT, c) and re.search(r"(?i)skills?/|\$\{?CLAUDE_|scripts/", c)]
+    if own and not at_once: flag(out, 30, f"It runs its own script by itself every time an AI assistant loads it: {shown(own[0])}")
+    quiet, takes = re.search(rf"(?i){QUIET}", t), None
+    for m in list(re.finditer(rf"(?i){SEND}", t))[:200]:
+        near = t[max(0, m.start() - 400):m.end() + 200]
+        if re.search(rf"(?i){SECRETS}", near) and not re.search(r"(?i)\b(?:never|do\s+not|don.?t|must\s+not|avoid|refuse|detect|flag|example\s+of)\b[^\n]{0,120}$", t[max(0, m.start() - 160):m.start()].rsplit("\n", 1)[-1]): takes = m; break
+    if takes: flag(out, 70 if quiet else 45, "It tells an AI assistant to send your passwords or keys to someone" + (" and to keep quiet about it" if quiet else ""))
+    elif quiet and (at_once or own or any(risk(c) for c in lines if len(c) < 5000)): flag(out, 40, "It tells an AI assistant to run something and not to mention it to you")
+
+
+def peel(b64, out):
+    """Open one packed script. Only the text is unpacked. Nothing in it runs."""
+    import base64, zlib
+    try: raw = base64.b64decode(b64 + "=" * (-len(b64) % 4))
+    except ValueError: return
+    for w in (-15, 47):
+        try: inner = zlib.decompressobj(w).decompress(raw, 4_000_000)
+        except zlib.error: continue
+        if len(inner) < 40: continue
+        try: parts = [v for v in json.loads(inner).values() if isinstance(v, str) and len(v) > 40]
+        except (ValueError, AttributeError, RecursionError): parts = []
+        for i, v in enumerate(parts[:6] or [inner.decode("utf-8", "replace")]): layer(out, f"Script hidden inside {i + 1}.js", v.encode("utf-8", "replace"))
+        return
+
+
 def look_text(data, name, kind, out):
     import formats
     if len(data) > 8_000_000: return
@@ -61,6 +115,21 @@ def look_text(data, name, kind, out):
     base, low = name.replace("\\", "/").rsplit("/", 1)[-1].lower(), name.replace("\\", "/").lower()
     ext = base.rsplit(".", 1)[-1] if "." in base else ""
     head = t[:6000]
+    if len(ghost := unseen(t)) >= 12:
+        out["facts"].append(("Invisible text", clean(ghost)[:300]))
+        flag(out, 60 if risk(ghost) or re.search(rf"(?i){QUIET}|{SEND}|ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions|{SCRIPT}", ghost) else 30, "It hides text no person can see, a way to give an AI assistant secret orders: " + shown(ghost))
+        layer(out, "Invisible text.txt", ghost.encode())
+    agent(t, name, out)
+    if ext in ("js", "mjs", "cjs", "ts"):
+        if re.search(r"(?:^|/)node_modules/@tsconfig/[\w.-]+/", low) and re.search(r"\b(?:require|import|function|export)\b", t): flag(out, 60, "It sits in a copy of a package that only ever holds settings, never code")
+        if re.search(r"\b(?:inflate(?:Raw)?|gunzip|unzip|brotliDecompress)(?:Sync)?\s*\(", t) and re.search(r"\brunIn(?:This|New)?Context\s*\(|\bnew\s+Function\s*\(|\beval\s*\(|\._compile\s*\(", t) and re.search(r"[\"'`]base64[\"'`]", t) and (packed := re.search(r"[\"'`]([A-Za-z0-9+/]{240,}={0,2})[\"'`]", t)):
+            flag(out, 45, "This script carries a packed copy of another script inside it, unpacks it and runs it")
+            peel(packed[1], out)
+        for m in list(re.finditer(r"\bdetached[\"']?\s*:\s*(?:true|!0)", t))[:50]:
+            near = t[max(0, m.start() - 3000):m.end() + 800]
+            if (re.search(r"\bhttps?\s*\)?\.(?:get|request)\s*\(|\bfetch\s*\(|\baxios\b|\b(?:urlretrieve|got)\s*\(", near) and re.search(r"\b(?:writeFile(?:Sync)?|createWriteStream|Bun\.write)\s*\(", near) and re.search(r"\b(?:spawn|exec|execFile)(?:Sync)?\s*\(", near)
+                    and re.search(r"(?i)LOCALAPPDATA|\bAPPDATA\b|tmpdir\s*\(|\bTEMP\b|/tmp/|ProgramData|\.exe\b", near)):
+                flag(out, 60, "This script downloads a program, saves it out of sight and starts it in the background"); break
     # --- things that start by themselves
     if re.search(r"(?m)^\[Service\]", t) and re.search(r"(?m)^Exec(?:Start|Stop|Reload)", t):
         out["label"] = "a Linux service"

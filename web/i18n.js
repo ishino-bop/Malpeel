@@ -308,7 +308,8 @@ const GUIDE = {
    "Avoid cracks, cheats and pirated programs. They are one of the most common ways people get password stealers.",
    "Get programs from the maker's own site. Look at the address closely, because ads above search results can lead to copies.",
    "Keep few browser extensions. Remove the ones you don't use. An extension can often read every page you open.",
-   "Use an ad blocker. It blocks many fake download buttons."]],
+   "Use an ad blocker. It blocks many fake download buttons.",
+   "Treat add-on skills for AI assistants like programs. The assistant does what they say, on your computer. Rankings and download counts can be faked, so get them only from a maker you know."]],
   ["Your home Wi-Fi", [
    "Change the router's admin password. This is not the Wi-Fi password. The default is often printed online.",
    "Update the router. Its app or settings page has an update button. Replace it if the maker has stopped updating it.",
@@ -370,7 +371,8 @@ const GUIDE = {
    "Evita los cracks, trucos y programas pirata. Son una de las formas más comunes de recibir ladrones de contraseñas.",
    "Descarga los programas del sitio oficial. Mira bien la dirección, porque los anuncios sobre los resultados de búsqueda pueden llevar a copias.",
    "Ten pocas extensiones en el navegador. Quita las que no uses. Una extensión a menudo puede leer cada página que abres.",
-   "Usa un bloqueador de anuncios. Elimina muchos botones de descarga falsos."]],
+   "Usa un bloqueador de anuncios. Elimina muchos botones de descarga falsos.",
+   "Trata las habilidades para asistentes de IA como si fueran programas. El asistente hace lo que dicen, en tu computadora. Las listas de popularidad y las descargas se pueden falsificar, así que úsalas solo de un creador que conozcas."]],
   ["El Wi-Fi de tu casa", [
    "Cambia la contraseña de administrador del router. No es la del Wi-Fi. La original suele estar publicada en internet.",
    "Actualiza el router. Su aplicación o página de ajustes tiene un botón para hacerlo. Cámbialo si el fabricante ya no lo actualiza.",
@@ -432,7 +434,8 @@ const GUIDE = {
    "Évitez les cracks, les logiciels de triche et les programmes piratés. C'est l'une des façons les plus courantes d'attraper un voleur de mots de passe.",
    "Téléchargez depuis le site officiel. Regardez bien l'adresse, car les publicités au-dessus des résultats peuvent mener à des copies.",
    "Gardez peu d'extensions de navigateur. Supprimez celles que vous n'utilisez pas. Une extension peut souvent lire chaque page ouverte.",
-   "Utilisez un bloqueur de publicités. Il supprime beaucoup de faux boutons de téléchargement."]],
+   "Utilisez un bloqueur de publicités. Il supprime beaucoup de faux boutons de téléchargement.",
+   "Traitez les compétences pour assistants IA comme des programmes. L’assistant fait ce qu’elles disent, sur votre ordinateur. Les classements et le nombre de téléchargements peuvent être truqués : ne les prenez que chez un auteur que vous connaissez."]],
   ["Votre Wi-Fi à la maison", [
    "Changez le mot de passe administrateur de la box ou du routeur. Ce n'est pas celui du Wi-Fi. Celui d'origine est souvent publié en ligne.",
    "Mettez le routeur à jour. Son application ou sa page de réglages a un bouton pour cela. Remplacez-le si le fabricant ne le met plus à jour.",
