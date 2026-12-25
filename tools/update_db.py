@@ -13,7 +13,7 @@ Also packs Signature-Base's YARA rules into rules.json beside the output, leavin
 
 Usage: update_db.py OUTPUT.json [PREVIOUS.json]
 """
-import csv, datetime, io, json, os, re, sys, urllib.request, zipfile, tarfile
+import csv, datetime, io, json, os, re, sys, time, urllib.error, urllib.request, zipfile, tarfile
 
 SB = "https://raw.githubusercontent.com/Neo23x0/signature-base/master/iocs/"
 SB_ZIP = "https://codeload.github.com/Neo23x0/signature-base/zip/refs/heads/master"
@@ -36,8 +36,19 @@ COMMON = re.compile(r"(?i)(?:^|\.)(?:github(?:usercontent)?\.(?:com|io)|google(?
                     r"zscaler\.com|volexity\.com|sekoia\.io|mitre\.org|wikipedia\.org|ipinfo\.io|ipify\.org|ip-api\.com|icanhazip\.com|mediafire\.com|mega\.nz|sourceforge\.net|apple\.com|mozilla\.org|python\.org|npmjs\.(?:com|org)|pypi\.org|bing\.com|yahoo\.com|adobe\.com|example\.\w+)$")
 
 
+def opened(url, timeout):
+    """A list host that is busy for a moment is asked again. An address that is gone is not."""
+    for wait in (5, 20, 45, None):
+        try: return urllib.request.urlopen(url, timeout=timeout)
+        except OSError as e:
+            code = getattr(e, "code", None)
+            if wait is None or code and code not in (403, 408, 429) and code < 500: raise
+            print(f"Busy ({code or type(e).__name__}), trying again in {wait} s", file=sys.stderr)
+            time.sleep(wait)
+
+
 def get(url):
-    with urllib.request.urlopen(url, timeout=60) as r:
+    with opened(url, timeout=60) as r:
         return r.read().decode("utf-8", "replace")
 
 
@@ -224,14 +235,14 @@ def main():
     try:
         hashes, addresses = parse_hashes(get(SB + "hash-iocs.txt")), parse_addresses(get(SB + "c2-iocs.txt"))
     except OSError as e:
-        sys.exit(f"Download failed: {type(e).__name__}")
+        sys.exit(f"Download failed: {type(e).__name__} {getattr(e, 'code', '')}")
     if len(hashes) < 500:
         sys.exit("Signature-Base looks empty. The format may have changed.")
     drivers, more_rules = {}, {}
     try:
-        with urllib.request.urlopen(LOL_ZIP, timeout=180) as r:
+        with opened(LOL_ZIP, timeout=180) as r:
             drivers = pack_drivers(r.read())
-        with urllib.request.urlopen(CAPA_ZIP, timeout=120) as r:
+        with opened(CAPA_ZIP, timeout=120) as r:
             capa = pack_capa(r.read())
         if len(capa) > 300:
             with open(os.path.join(os.path.dirname(out) or ".", "abilities.json"), "w") as f:
@@ -250,7 +261,7 @@ def main():
         print("List of shared address services not available")
     for lab, repo, branch, lic in LABS:              # one lab being down must not stop the rest
         try:
-            with urllib.request.urlopen(f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}", timeout=180) as r:
+            with opened(f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}", timeout=180) as r:
                 h, a, y, newest = read_lab(r.read(), lab)
         except (OSError, zipfile.BadZipFile) as e:
             print(f"{lab} not refreshed: {type(e).__name__}")
@@ -276,7 +287,7 @@ def main():
     try:
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
         import network
-        with urllib.request.urlopen(NETWORK, timeout=180) as r:
+        with opened(NETWORK, timeout=180) as r:
             blob = r.read(80_000_000)
         lines = []
         with tarfile.open(fileobj=io.BytesIO(blob)) as t:
@@ -300,7 +311,7 @@ def main():
     if near:
         db["similar"], db["imphash"] = near, imp
     try:
-        with urllib.request.urlopen(SIGMA_ZIP, timeout=180) as r:
+        with opened(SIGMA_ZIP, timeout=180) as r:
             behavior = pack_sigma(r.read())
         if len(behavior) > 1000:
             with open(os.path.join(os.path.dirname(out) or ".", "sigma.json"), "w") as f:
@@ -309,7 +320,7 @@ def main():
     except (OSError, zipfile.BadZipFile, ImportError) as e:
         print(f"Sigma rules not refreshed: {type(e).__name__}")
     try:
-        with urllib.request.urlopen(SB_ZIP, timeout=120) as r:
+        with opened(SB_ZIP, timeout=120) as r:
             rules, left, lic = pack_rules(r.read())
         rules.update(more_rules)
         if len(rules) > 100:

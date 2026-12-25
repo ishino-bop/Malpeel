@@ -396,7 +396,7 @@ REPORTING = [       # checked 22 December 2026
     ("United Kingdom", [("Report Fraud", "https://www.reportfraud.police.uk/")]),
     ("European Union", [("Europol: find your country", "https://www.europol.europa.eu/report-a-crime/report-cybercrime-online")]),
     ("Canada", [("Report Cybercrime and Fraud", "https://reportcyberandfraud.canada.ca/")]),
-    ("Australia", [("ReportCyber", "https://www.cyber.gov.au/submit-a-report")]),
+    ("Australia", [("ReportCyber", "https://www.cyber.gov.au/report")]),
     ("New Zealand", [("NCSC", "https://www.ncsc.govt.nz/report/")]),
     ("India", [("National Cyber Crime Portal", "https://cybercrime.gov.in/")]),
     ("Anywhere else", [("Find your national team (FIRST)", "https://www.first.org/members/teams/")]),

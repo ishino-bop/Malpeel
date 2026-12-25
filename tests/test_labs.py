@@ -32,3 +32,19 @@ def test_packed_program_is_called_out(tmp_path):
     d = deep.Deep(Path("/usr/bin/bash").read_bytes(), "b", m.API_GROUP, m.WEIGHT, m.TEXT, lambda *a: None)
     d.todo = []
     assert not d.result()["wrapped"]
+
+
+def test_a_busy_list_host_is_asked_again_and_a_missing_page_is_not(monkeypatch):
+    import io, urllib.error, importlib.util
+    spec = importlib.util.spec_from_file_location("update_db_again", Path(__file__).parent.parent / "tools" / "update_db.py")
+    u = importlib.util.module_from_spec(spec); spec.loader.exec_module(u)
+    for code, calls, fine in ((429, 3, True), (503, 3, True), (404, 1, False)):
+        seen, slept = [], []
+        def answer(url, timeout):
+            seen.append(url)
+            if len(seen) < 3: raise urllib.error.HTTPError(url, code, "no", {}, None)
+            return io.BytesIO(b"list")
+        monkeypatch.setattr(u.urllib.request, "urlopen", answer); monkeypatch.setattr(u.time, "sleep", slept.append)
+        try: got = u.get("https://a.example.invalid/x") == "list"
+        except urllib.error.HTTPError: got = False
+        assert got is fine and len(seen) == calls and len(slept) == calls - 1
